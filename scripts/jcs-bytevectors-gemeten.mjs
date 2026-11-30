@@ -1,11 +1,11 @@
-// Meet de functie onder velddigest (sorteerStabiel gevolgd door JSON.stringify) tegen jcs-byte-vectors/cases.json, de bytes die
+// Meet de functie onder velddigest (compacteTekst) tegen jcs-byte-vectors/cases.json, de bytes die
 // agent-evidence-vectors (probityai) voor canonieke JSON vastlegt. Alleen hun GEGEVENS worden gelezen, hun code draait niet.
 // Gebruik: node scripts/jcs-bytevectors-gemeten.mjs <pad naar cases.json>
 // Uitgang: 0 alle bytegevallen gelijk, 1 minstens een bytegeval verschilt, 2 niets (of niet het verwachte formaat) gemeten.
 // De weigerlijst is informatie, geen fout: velddigest krijgt een al ingelezen object, dus wat een tekstlaag moet weigeren
 // (dubbele namen, losse surrogaten, getallen buiten bereik) is hier niet meer te zien. Zie vectors/attempt-identity/README.md.
 import fs from 'node:fs'
-import { sorteerStabiel } from '../src/attempt-identity.mjs'
+import { compacteTekst } from '../src/attempt-identity.mjs'
 
 const pad = process.argv[2]
 let c
@@ -21,7 +21,7 @@ if (!c || c.format !== 'jcs-byte-vectors/v1') {
 }
 
 const lijst = (naam) => (Array.isArray(c[naam]) ? c[naam] : [])
-const onze = (input) => Buffer.from(JSON.stringify(sorteerStabiel(JSON.parse(input))), 'utf8').toString('hex')
+const onze = (input) => Buffer.from(compacteTekst(JSON.parse(input)), 'utf8').toString('hex')
 
 const bytegevallen = [
   ...lijst('canonicalCases'),

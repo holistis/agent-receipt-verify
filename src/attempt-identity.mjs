@@ -116,18 +116,25 @@ export const UITKOMSTEN = ['PASS', 'FAIL', 'NOT_MEASURED']
 // velden, andere sleutelvolgorde" te herkennen, en met opzet NIET uitgegeven als een
 // volledige RFC8785-implementatie: die heeft eigen regels voor getallen, en een halve
 // implementatie onder een bekende naam is erger dan een eigen kleine functie onder een
-// eigen naam.
-export function sorteerStabiel(w) {
-  if (Array.isArray(w)) return w.map(sorteerStabiel)
+// eigen naam. De sleutels worden als tekst gesorteerd (UTF-16-code-eenheden, zoals RFC 8785
+// de eigenschapsnamen ordent). De tekst wordt zelf opgebouwd, niet via een nieuw object:
+// JavaScript somt namen als "9" en "10" in een object altijd in getalvolgorde op, ook als ze
+// anders zijn ingevoegd. Waarden die JSON.stringify weglaat (undefined, functies) worden in
+// een object weggelaten en in een lijst null, net als daar.
+export function compacteTekst(w) {
+  if (Array.isArray(w)) return '[' + w.map((x) => compacteTekst(x) ?? 'null').join(',') + ']'
   if (w && typeof w === 'object') {
-    const uit = Object.create(null)
-    for (const k of Object.keys(w).sort()) uit[k] = sorteerStabiel(w[k])
-    return uit
+    const delen = []
+    for (const k of Object.keys(w).sort()) {
+      const v = compacteTekst(w[k])
+      if (v !== undefined) delen.push(JSON.stringify(k) + ':' + v)
+    }
+    return '{' + delen.join(',') + '}'
   }
-  return w
+  return JSON.stringify(w)
 }
 
-export const velddigest = (o) => createHash('sha256').update(JSON.stringify(sorteerStabiel(o))).digest('hex')
+export const velddigest = (o) => createHash('sha256').update(compacteTekst(o)).digest('hex')
 export const bytedigest = (s) => createHash('sha256').update(String(s), 'utf8').digest('hex')
 
 const kaal = (w) => (typeof w === 'string' ? w.trim().toLowerCase().replace(/^0x/, '') : null)
