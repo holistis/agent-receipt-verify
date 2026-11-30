@@ -13,7 +13,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { toetsPogingIdentiteit, CLAUSULES, UITKOMSTEN, velddigest, bytedigest, sorteerStabiel } from '../src/attempt-identity.mjs'
+import { toetsPogingIdentiteit, CLAUSULES, UITKOMSTEN, velddigest, bytedigest, compacteTekst } from '../src/attempt-identity.mjs'
 
 const hier = path.dirname(fileURLToPath(import.meta.url))
 const vectorMap = path.join(hier, '..', 'vectors', 'attempt-identity')
@@ -206,7 +206,7 @@ console.log('de twee omgekeerde vallen, want een implementatie doet er bijna zek
   }
   t('dezelfde velden in een andere volgorde horen dezelfde identiteit te hebben', toetsPogingIdentiteit(stabiel).outcome === 'PASS')
   t('de stabiele sortering maakt die twee gelijk', velddigest(velden) === velddigest({ b: 2, a: 1 }))
-  t('en sorteerStabiel raakt gewone waarden niet aan', sorteerStabiel('x') === 'x' && sorteerStabiel(3) === 3)
+  t('en compacteTekst schrijft gewone waarden als JSON', compacteTekst('x') === '"x"' && compacteTekst(3) === '3' && compacteTekst(null) === 'null')
 }
 
 console.log('')
