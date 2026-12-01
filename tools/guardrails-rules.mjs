@@ -58,12 +58,16 @@ const exportedNames = (src) => {
   return names
 }
 
+// Every character that means something inside a regular expression, backslash included, so a name can be searched for literally.
+const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
 export function checkUnusedExports(files, { srcDir = 'src/' } = {}) {
   const v = []
   for (const [file, src] of Object.entries(files)) {
     if (!file.startsWith(srcDir)) continue
     for (const name of exportedNames(src)) {
-      const re = new RegExp(`\\b${name.replace(/\$/g, '\\$')}\\b`)
+      // \b does not work next to a $ (it is not a word character), so the edges are spelled out: not part of a longer identifier.
+      const re = new RegExp(`(?<![A-Za-z0-9_$])${escapeRegExp(name)}(?![A-Za-z0-9_$])`)
       if (!Object.entries(files).some(([other, s]) => other !== file && re.test(s))) v.push(viol('unused-export', file, name, `${file}: export ${name} is not used by any other file`))
     }
   }

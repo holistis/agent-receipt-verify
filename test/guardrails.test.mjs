@@ -116,3 +116,10 @@ test('a project with another layout and a long legacy function: fails without a 
   fs.writeFileSync(path.join(dir, 'lib/a.mjs'), fn(90))
   assert.equal(runGuardrails(dir).length, 1)
 })
+
+test('unused-export: a name with a dollar sign is searched for literally, and is still reported when nobody uses it', () => {
+  const used = { 'src/a.mjs': 'export const $helper = 1\nexport function plain() {}', 'src/b.mjs': 'import { $helper } from "./a.mjs"\nplain()' }
+  assert.deepEqual(texts(checkUnusedExports(used)), [])
+  const lonely = { 'src/a.mjs': 'export const $alone = 1', 'src/b.mjs': 'const alone = 2' }
+  assert.deepEqual(texts(checkUnusedExports(lonely)), ['src/a.mjs: export $alone is not used by any other file'])
+})
