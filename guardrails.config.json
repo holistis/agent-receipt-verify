@@ -1,0 +1,5 @@
+{
+  "dirs": { "code": ["src", "bin", "tools", "bench", "interop", "scripts"], "tests": ["test"] },
+  "budget": { "maxFileLines": 400, "maxFunctionLines": 80, "maxLineLength": 400 },
+  "testBudget": { "maxFileLines": 600, "maxFunctionLines": 120, "maxLineLength": 400 }
+}
