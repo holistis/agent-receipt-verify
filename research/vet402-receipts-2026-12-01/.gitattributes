@@ -1,0 +1,2 @@
+# The text and the result are compared with each other by a test, and the script reads them as text: line endings stay LF on every platform.
+* text eol=lf

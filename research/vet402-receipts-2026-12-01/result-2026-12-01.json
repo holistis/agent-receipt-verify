@@ -1,0 +1,91 @@
+{
+ "day": "2026-12-01",
+ "inputs": [
+  {
+   "name": "receipts-2026-12-01.jsonl",
+   "bytes": 322795,
+   "sha256": "ec52b7ca63121cf9a90cba91673a677215e54a8547620aa8d8cca1d3bd6adb65"
+  },
+  {
+   "name": "vet402-keys.json",
+   "bytes": 178,
+   "sha256": "f6729a188eb80972106126a15846b367c6add290d623db6e1a37a9e91d0a8b0e"
+  },
+  {
+   "name": "day-payload-2026-12-01.txt",
+   "bytes": 88048,
+   "sha256": "95b61abd3d70aabeca399f7892729a67c088e0510b4ac6218951cf9a2e567013"
+  },
+  {
+   "name": "anchors.json",
+   "bytes": 18398,
+   "sha256": "f5c9691c371678cb7d7c801a15031fb62741049071687ae33a17be48114fce77"
+  }
+ ],
+ "receipts": {
+  "total": 167,
+  "purchases": 162,
+  "superseding": 5,
+  "keyIds": [
+   "33029d55879f679b"
+  ],
+  "structure": 167,
+  "sha": 167,
+  "signature": 167,
+  "terms": 167,
+  "inDayFile": 167,
+  "allFive": 167
+ },
+ "dayFile": {
+  "receiptLines": 167,
+  "duplicateReceiptLines": 0,
+  "receiptLinesWithoutReceiptInList": 0
+ },
+ "root": {
+  "published": "1d1f1d57710a2b46f0bbe4c7853161f75e1cf4fae6820c261aeb4dd4ab6e82ce",
+  "prevRoot": "1e1e34f0a28bf800d8ccec5abed90cb96484b08d44f0115c09c7046e125e31fa",
+  "entryCount": 162,
+  "recomputed": "1d1f1d57710a2b46f0bbe4c7853161f75e1cf4fae6820c261aeb4dd4ab6e82ce",
+  "matches": true,
+  "previousDayExists": true,
+  "nextDayNamesThisRoot": true,
+  "anchoredTx": "0x355d1589ba7390c4e8e3a1dbacad007b457a8361bb3c157b7ad9c669b50520c9",
+  "anchoredChain": "eip155:8453"
+ },
+ "outcomes": {
+  "no_eligible_accept": 11,
+  "price_mismatch": 64,
+  "settled": 66,
+  "settle_failed": 17,
+  "no_402": 3,
+  "over_cap": 1,
+  "delivered_no_receipt": 4,
+  "payto_mismatch": 1
+ },
+ "restOnTheirWord": {
+  "withDeliveryObservation": 66,
+  "withResponseHash": 81
+ },
+ "chain": {
+  "anchor": {
+   "found": true,
+   "rootInTransactionInput": true,
+   "from": "0xd9dee7e9382a73b365845cc8a989df26b2386354",
+   "to": "0xd9dee7e9382a73b365845cc8a989df26b2386354",
+   "error": null,
+   "succeeded": true,
+   "blockTime": "2026-12-02T11:15:07.000Z"
+  },
+  "settled": 66,
+  "evmWithTx": 47,
+  "notChecked": {
+   "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp": 12,
+   "stellar:pubnet": 3,
+   "eip155:5042": 3,
+   "xrpl:0": 1
+  },
+  "confirmed": 47,
+  "payerMatches": 47,
+  "divergent": []
+ }
+}
