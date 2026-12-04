@@ -41,6 +41,9 @@
   "optionalDependencies": {
     "ethers": "^6.17.0"
   },
+  "overrides": {
+    "ws": "8.23.0"
+  },
   "bin": {
     "agent-receipt-verify": "bin/cli.mjs"
   },
