@@ -1,6 +1,6 @@
 # agent-receipt-verify
 
-Independent verification of payment- and outcome-proof receipts used by AI agents.
+Verification of payment- and outcome-proof receipts used by AI agents, written against the published specs.
 
 [![holistis/agent-receipt-verify MCP server](https://glama.ai/mcp/servers/holistis/agent-receipt-verify/badges/score.svg)](https://glama.ai/mcp/servers/holistis/agent-receipt-verify)
 
@@ -32,7 +32,7 @@ countersigned receipts, and the proofs ERC-8004 consumers count).
 
 `receipt-commons/receipt-interop` covers the first kind. This covers the second.
 
-## Who has independently taken this up
+## Who has taken this up
 
 These are other people stating something about this project, not claims made here. Every line is a link you can open.
 
@@ -93,7 +93,7 @@ rather than not linked.
 `check_x402_endpoint`. Without it that single check reports not measured instead of
 passing, and everything else works unchanged.
 
-## Why independent implementations matter
+## Why a second implementation matters
 
 A receipt signed by a seller is a statement by an interested party. It only becomes
 evidence when someone who was not the signer can recompute it and reach the same
