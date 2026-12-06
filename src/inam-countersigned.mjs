@@ -10,8 +10,9 @@
 
 import { createHash, createPublicKey, verify as edVerify } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { isMain } from './is-main.mjs'
 
-const DIRECT = process.argv[1]?.endsWith('inam-countersigned.mjs')
+const DIRECT = isMain(import.meta.url)
 const VECTOREN = process.argv[2]
 if (DIRECT && !VECTOREN) { console.error('usage: node src/inam-countersigned.mjs <vectors.json>'); process.exit(2) }
 

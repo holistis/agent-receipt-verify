@@ -26,6 +26,7 @@
 import { createHash } from 'node:crypto'
 import { canonicalMembers, canonicalQuery, bodyDigest } from './canonical-request.mjs'
 import { controleerSuiteMap, lijstVectoren, meldProblemen } from './suite-integriteit.mjs'
+import { isMain } from './is-main.mjs'
 
 /**
  * De normatieve clausules van paragraaf 5.5, met het letterlijke citaat erbij.
@@ -453,9 +454,8 @@ export function meetDekking(vectoren) {
   return { volledig, zonderVeld, onbekend, zonderGoedkeuring, zonderAfkeuring }
 }
 
-// Een ingang, zodat dit geen bestand is dat iemand moet vinden maar een regel die hij kan
-// draaien. Zonder sleutel, zonder account, zonder netwerk.
-if (process.argv[1]?.endsWith('attempt-identity.mjs')) {
+// Een ingang, zodat dit geen bestand is dat iemand moet vinden maar een regel die hij kan draaien. Zonder sleutel, zonder account, zonder netwerk.
+if (isMain(import.meta.url)) {
   const fs = await import('node:fs')
   const path = await import('node:path')
   const { fileURLToPath } = await import('node:url')
