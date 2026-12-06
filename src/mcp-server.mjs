@@ -35,6 +35,7 @@
 import { meetEindpunt, hoogsteTrede } from './x402-conformance-check.mjs'
 import { TREDEN, PROFIEL } from './x402-conformance-treden.mjs'
 import { maakRpc, linkBonnetje } from './x402-link-onchain.mjs'
+import { isMain } from './is-main.mjs'
 
 const PROTOCOL = '2025-11-25'
 const ONDERSTEUND = [PROTOCOL, '2025-06-18', '2025-03-26', '2024-11-05', '2024-10-07']
@@ -251,7 +252,7 @@ export function maakVerwerker() {
   }
 }
 
-if (process.argv[1]?.endsWith('mcp-server.mjs')) {
+if (isMain(import.meta.url)) {
   log('listening on stdio, protocol ' + PROTOCOL + ', ' + GEREEDSCHAP.length + ' tools')
   const verwerk = maakVerwerker()
   process.stdin.setEncoding('utf8')

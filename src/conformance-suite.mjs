@@ -13,6 +13,7 @@
 
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { isMain } from './is-main.mjs'
 
 const CLI = fileURLToPath(new URL('../bin/cli.mjs', import.meta.url))
 
@@ -48,7 +49,7 @@ export function draaiSuite({ run = draaiKind, controles = CONTROLES } = {}) {
   return { rijen, geslaagd: rijen.every((r) => r.geslaagd) }
 }
 
-if (process.argv[1]?.endsWith('conformance-suite.mjs')) {
+if (isMain(import.meta.url)) {
   const u = draaiSuite()
   console.log('One suite, four assurances, one command. Offline unless a line says otherwise.')
   console.log('')

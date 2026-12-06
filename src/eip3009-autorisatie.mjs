@@ -33,6 +33,7 @@
 
 import { laadEthers } from './x402-conformance-treden.mjs'
 import { draaiMetIntegriteit, eersteRegel, lijstVectoren } from './suite-integriteit.mjs'
+import { isMain } from './is-main.mjs'
 
 /** De helft van de secp256k1-groepsorde. Daarboven is een handtekening kneedbaar. */
 const HALVE_ORDE = 0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0n
@@ -283,7 +284,7 @@ export async function beoordeelVector(vector) {
 
 // Een commandoregel, zodat een vreemde de kruiscontrole in EEN regel kan narekenen in
 // plaats van ons op ons woord te geloven. Dat is het hele punt van deze repo.
-if (process.argv[1]?.endsWith('eip3009-autorisatie.mjs')) {
+if (isMain(import.meta.url)) {
   const fs = await import('node:fs')
   const path = await import('node:path')
   const { fileURLToPath } = await import('node:url')
