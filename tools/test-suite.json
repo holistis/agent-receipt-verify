@@ -33,6 +33,7 @@
     "test/x402-client-checklist.mjs",
     "test/geen-handgemaakte-file-url.mjs",
     "test/live-paid-call.mjs",
+    "test/vet402-reading.mjs",
     "test/nirium-verify-audit-cid.mjs",
     "test/interop-run.mjs",
     "test/vector-coverage.mjs",
