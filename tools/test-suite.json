@@ -48,7 +48,9 @@
     "test/is-main.mjs",
     "test/run-tests.mjs",
     "tools/guardrails.mjs",
-    "test/policy-attestation.mjs"
+    "test/policy-attestation.mjs",
+    "test/policy-attestation-log.mjs",
+    "test/policy-attestation-sign.mjs"
   ],
   "notRun": {
     "test/mutatie-live-paid-call.mjs": "A mutation proof that reruns the whole test once per mutation, so it is slow. Run it with npm run mutatie-live-paid-call."
