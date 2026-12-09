@@ -21,6 +21,7 @@
     "test/verify-delivery.mjs",
     "test/acceptance-binding.mjs",
     "test/policy-version-binding.mjs",
+    "test/decision-execution-binding.mjs",
     "test/methodefout-bench.mjs",
     "test/attempt-identity.mjs",
     "test/drie-identiteiten.mjs",
