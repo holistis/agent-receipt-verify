@@ -127,6 +127,219 @@ console.log('geplante fouten: elk moet de JUISTE, eigen uitkomst geven, niet zom
   const r = controleerUitvoeringBijBeslissing('b-4', log)
   t('10. twee beslissingen met dezelfde beslissing_id worden gemeld, niet stilzwijgend de eerste gepakt', r.uitkomst === UITKOMST.MEERDERE_BESLISSINGEN, r.uitkomst)
 }
+{
+  // 11. GEVONDEN NA EEN EXTERNE DENKOEFENING (9 dec 2026), bevestigd tegen de echte code:
+  //     wanneer beslisser en uitvoerder twee verschillende identiteiten zijn (een mens
+  //     keurt goed, een AI-agent voert uit), kon de uitvoerende partij zichzelf als
+  //     "waarnemer" opgeven. Dat is nog steeds zelfrapportage, ook al verschilt de
+  //     uitvoerder van de beslisser -- precies het AlgoVoi/TrailRecord-gat dat deze
+  //     module beweert te dichten, nu via een derde, onbenoemde rol.
+  const beslissing = maakBeslissingEntry({
+    beslissing_id: 'b-5', gebonden_velden: GEBONDEN, beslisser_id: 'mens-alice', uitvoerder_id: 'agent-bob',
+  })
+  const zelfrapportage = maakUitvoeringEntry({ beslissing_id: 'b-5', waargenomen_velden: GEBONDEN, waarnemer_id: 'agent-bob' })
+  const log = { entries: ketting([beslissing, zelfrapportage]), anchor: { signed_time_promise: 'sha256:x' } }
+  const r = controleerUitvoeringBijBeslissing('b-5', log)
+  t('11. de uitvoerder die zijn eigen uitvoering "waarneemt" wordt afgewezen als niet onafhankelijk, ook als hij een andere identiteit dan de beslisser heeft', r.uitkomst === UITKOMST.NIET_ONAFHANKELIJK_WAARGENOMEN, r.uitkomst)
+}
+{
+  // 11b. Sanity: met een gebonden uitvoerder_id wordt een ECHTE derde partij (noch de
+  //      beslisser, noch de gebonden uitvoerder) nog steeds correct bevestigd. De
+  //      reparatie van #11 mag geen vals-negatief worden voor het eerlijke geval.
+  const beslissing = maakBeslissingEntry({
+    beslissing_id: 'b-6', gebonden_velden: GEBONDEN, beslisser_id: 'mens-alice', uitvoerder_id: 'agent-bob',
+  })
+  const echteWaarnemer = maakUitvoeringEntry({ beslissing_id: 'b-6', waargenomen_velden: GEBONDEN, waarnemer_id: 'waarnemer-charlie' })
+  const log = { entries: ketting([beslissing, echteWaarnemer]), anchor: { signed_time_promise: 'sha256:x' } }
+  const r = controleerUitvoeringBijBeslissing('b-6', log)
+  t('11b. een echte derde partij wordt nog steeds bevestigd wanneer een uitvoerder_id gebonden is', r.uitkomst === UITKOMST.OVEREENKOMT_EN_ONAFHANKELIJK_BEVESTIGD, r.uitkomst)
+}
+{
+  // 11c. Zonder uitvoerder_id verandert er niets aan het oude gedrag: terugwaartse
+  //      compatibiliteit met elke al vastgelegde ketting van vóór dit veld bestond.
+  const beslissing = maakBeslissingEntry({ beslissing_id: 'b-7', gebonden_velden: GEBONDEN, beslisser_id: 'beslisser-x' })
+  t('11c. maakBeslissingEntry zonder uitvoerder_id zet geen uitvoerder_id-veld op de entry', !('uitvoerder_id' in beslissing))
+  const uitvoering = maakUitvoeringEntry({ beslissing_id: 'b-7', waargenomen_velden: GEBONDEN, waarnemer_id: 'waarnemer-y' })
+  const log = { entries: ketting([beslissing, uitvoering]), anchor: { signed_time_promise: 'sha256:x' } }
+  const r = controleerUitvoeringBijBeslissing('b-7', log)
+  t('11d. zonder uitvoerder_id blijft het oude gedrag: een andere-dan-beslisser waarnemer wordt bevestigd', r.uitkomst === UITKOMST.OVEREENKOMT_EN_ONAFHANKELIJK_BEVESTIGD, r.uitkomst)
+}
+{
+  // 11e. uitvoerder_id moet gebonden zijn in de entry_hash: twee verder identieke
+  //      beslissingen met een andere uitvoerder_id mogen niet dezelfde hash krijgen,
+  //      anders zou iemand uitvoerder_id achteraf kunnen wisselen zonder dat de ketting
+  //      het merkt.
+  const metA = maakBeslissingEntry({ beslissing_id: 'b-8', gebonden_velden: GEBONDEN, beslisser_id: 'x', uitvoerder_id: 'agent-a' })
+  const metB = maakBeslissingEntry({ beslissing_id: 'b-8', gebonden_velden: GEBONDEN, beslisser_id: 'x', uitvoerder_id: 'agent-b' })
+  const hashA = berekenEntryHash(metA, null)
+  const hashB = berekenEntryHash(metB, null)
+  t('11e. een andere uitvoerder_id geeft een andere entry_hash (tamper-evident)', hashA !== hashB)
+}
+{
+  // 11f. uitvoerder_id hoort alleen op een beslissing-entry, nooit op een uitvoering-entry
+  //      (dat zou een uitvoering zijn die zelf een "uitvoerder" claimt, een rol die alleen
+  //      de beslissing mag binden).
+  t('11f. berekenEntryHash weigert uitvoerder_id op een uitvoering-entry', gooit(() =>
+    berekenEntryHash({ type: 'uitvoering', beslissing_id: 'b-9', hash: 'x', actor_id: 'y', uitvoerder_id: 'z' }, null)))
+  t('11g. maakBeslissingEntry weigert een lege uitvoerder_id', gooit(() =>
+    maakBeslissingEntry({ beslissing_id: 'b-9', gebonden_velden: GEBONDEN, beslisser_id: 'x', uitvoerder_id: '' })))
+}
+{
+  // 12. GEVONDEN DOOR EEN EIGEN AANVAL-EN-VERIFIEER-RONDE OP DE #11-REPARATIE (9 dec 2026):
+  //     vier onafhankelijke pogingen braken de derde-rol-check zelf. Deze testen bewijzen
+  //     elke eigen reparatie daarna, zelfde volgnummer-stijl als 9/10/11 hierboven.
+  //
+  //     12: zonder uitvoerder_id gebonden (de eerlijke, zwakkere garantie) moet het
+  //     eindresultaat dat EXPLICIET zeggen, nooit stilzwijgend gelijk lijken aan een
+  //     echte derde-rol-bevestiging.
+  const beslissingZonder = maakBeslissingEntry({ beslissing_id: 'b-10', gebonden_velden: GEBONDEN, beslisser_id: 'mens-alice' })
+  const uitvoeringZonder = maakUitvoeringEntry({ beslissing_id: 'b-10', waargenomen_velden: GEBONDEN, waarnemer_id: 'waarnemer-y' })
+  const logZonder = { entries: ketting([beslissingZonder, uitvoeringZonder]), anchor: { signed_time_promise: 'sha256:x' } }
+  const rZonder = controleerUitvoeringBijBeslissing('b-10', logZonder)
+  t('12. zonder uitvoerder_id is derde_rol_gecontroleerd expliciet false, nooit weggelaten of true', rZonder.derde_rol_gecontroleerd === false, JSON.stringify(rZonder))
+}
+{
+  // 12b. MET uitvoerder_id gebonden en een echte derde partij: derde_rol_gecontroleerd is
+  //      expliciet true.
+  const beslissingMet = maakBeslissingEntry({ beslissing_id: 'b-11', gebonden_velden: GEBONDEN, beslisser_id: 'mens-alice', uitvoerder_id: 'agent-bob' })
+  const uitvoeringMet = maakUitvoeringEntry({ beslissing_id: 'b-11', waargenomen_velden: GEBONDEN, waarnemer_id: 'waarnemer-charlie' })
+  const logMet = { entries: ketting([beslissingMet, uitvoeringMet]), anchor: { signed_time_promise: 'sha256:x' } }
+  const rMet = controleerUitvoeringBijBeslissing('b-11', logMet)
+  t('12b. met een gebonden uitvoerder_id is derde_rol_gecontroleerd expliciet true', rMet.derde_rol_gecontroleerd === true, JSON.stringify(rMet))
+}
+{
+  // 13. DE INGETROKKEN REPARATIE, NU EXPLICIET GEDOCUMENTEERD ALS ZESDE EERLIJKE GRENS:
+  //     een eerdere versie van deze module ving dit scenario op (uitvoerder van A
+  //     rapporteert zichzelf tegen inhoudelijk identieke buur-beslissing B) als
+  //     NIET_ONAFHANKELIJK_WAARGENOMEN. Die vangst is zelf weer ingetrokken (zie de ZESDE
+  //     EERLIJKE GRENS in de bron) nadat een eigen vervolgaanval (test 13b hieronder) liet
+  //     zien dat dezelfde logica een volledig eerlijke, onverwante derde partij net zo hard
+  //     kon afwijzen. Deze test legt het HUIDIGE, bewust aanvaarde gedrag vast: b-12b wordt
+  //     hier WEL bevestigd (een vals-negatief voor het omzeilingsgeval), met opzet, omdat
+  //     het alternatief (vals-positief tegen een eerlijke partij, test 13b) erger is. Wie
+  //     dit omzeilingsgeval zelf wil uitsluiten, voegt een onderscheidend veld (nonce/tijd)
+  //     toe aan gebonden_velden zodat b-12a en b-12b nooit meer gelijk hashen.
+  const beslissingA = maakBeslissingEntry({ beslissing_id: 'b-12a', gebonden_velden: GEBONDEN, beslisser_id: 'mens-alice', uitvoerder_id: 'agent-bob' })
+  const beslissingB = maakBeslissingEntry({ beslissing_id: 'b-12b', gebonden_velden: GEBONDEN, beslisser_id: 'mens-alice' })
+  const zelfrapportageViaB = maakUitvoeringEntry({ beslissing_id: 'b-12b', waargenomen_velden: GEBONDEN, waarnemer_id: 'agent-bob' })
+  const log = { entries: ketting([beslissingA, beslissingB, zelfrapportageViaB]), anchor: { signed_time_promise: 'sha256:x' } }
+  const r = controleerUitvoeringBijBeslissing('b-12b', log)
+  t('13. gedocumenteerde grens: zelfrapportage via een inhoudelijk identieke buurbeslissing wordt NIET gevangen (bewuste keuze, zie ZESDE EERLIJKE GRENS)', r.uitkomst === UITKOMST.OVEREENKOMT_EN_ONAFHANKELIJK_BEVESTIGD, r.uitkomst)
+}
+{
+  // 13b. DE REGRESSIETEST VOOR DE INGETROKKEN REPARATIE: een volledig eerlijke, onverwante
+  //      waarnemer mag NOOIT afgewezen worden puur omdat haar identiteit toevallig gelijk
+  //      is aan de actor_id (goedkeurder) van een TOTAAL ONGERELATEERDE buur-beslissing die
+  //      alleen per ongeluk dezelfde gebonden_velden-vorm heeft. Geen van beide partijen
+  //      heeft hier ooit iets met elkaar te doen gehad; de enige connectie is een identieke
+  //      dollarvorm EN een toevallig gelijke naam. Dit is precies het scenario waarmee de
+  //      ingetrokken omzeilingscontrole zelf gebroken werd (9 dec 2026, eigen aanvalstest).
+  const onverwanteBeslissing = maakBeslissingEntry({ beslissing_id: 'b-13-onverwant', gebonden_velden: GEBONDEN, beslisser_id: 'carol' })
+  const echteBeslissing = maakBeslissingEntry({ beslissing_id: 'b-13-echt', gebonden_velden: GEBONDEN, beslisser_id: 'alice' })
+  const eerlijkeOnverwanteGetuige = maakUitvoeringEntry({ beslissing_id: 'b-13-echt', waargenomen_velden: GEBONDEN, waarnemer_id: 'carol' })
+  const log = { entries: ketting([onverwanteBeslissing, echteBeslissing, eerlijkeOnverwanteGetuige]), anchor: { signed_time_promise: 'sha256:x' } }
+  const r = controleerUitvoeringBijBeslissing('b-13-echt', log)
+  t('13b. een eerlijke, onverwante waarnemer wordt NOOIT afgewezen puur om een toevallige naam-match met een ongerelateerde, gelijkvormige buurbeslissing', r.uitkomst === UITKOMST.OVEREENKOMT_EN_ONAFHANKELIJK_BEVESTIGD, r.uitkomst)
+}
+{
+  // 13c. Sanity, ongewijzigd behouden: een ECHT andere beslissing (andere inhoud, andere
+  //      hash) mag de controle niet laten vastlopen of een eerlijke derde partij afwijzen.
+  const beslissingA = maakBeslissingEntry({ beslissing_id: 'b-13a', gebonden_velden: GEBONDEN, beslisser_id: 'mens-alice', uitvoerder_id: 'agent-bob' })
+  const beslissingAnders = maakBeslissingEntry({ beslissing_id: 'b-13c', gebonden_velden: { ...GEBONDEN, amount: '999' }, beslisser_id: 'mens-dave', uitvoerder_id: 'agent-eve' })
+  const echteWaarnemer = maakUitvoeringEntry({ beslissing_id: 'b-13a', waargenomen_velden: GEBONDEN, waarnemer_id: 'waarnemer-charlie' })
+  const log = { entries: ketting([beslissingA, beslissingAnders, echteWaarnemer]), anchor: { signed_time_promise: 'sha256:x' } }
+  const r = controleerUitvoeringBijBeslissing('b-13a', log)
+  t('13c. een beslissing met andere inhoud (andere hash) beïnvloedt een eerlijke derde partij niet', r.uitkomst === UITKOMST.OVEREENKOMT_EN_ONAFHANKELIJK_BEVESTIGD, r.uitkomst)
+}
+{
+  // 14. maakUitvoeringEntry moet een per ongeluk meegegeven uitvoerder_id net zo hard
+  //     weigeren als berekenEntryHash doet op een ruwe entry (test 11f) -- stil laten
+  //     vallen zou de aanroeper doen geloven dat het veld iets deed.
+  t('14. maakUitvoeringEntry weigert een meegegeven uitvoerder_id, laat het niet stil vallen', gooit(() =>
+    maakUitvoeringEntry({ beslissing_id: 'b-14', waargenomen_velden: GEBONDEN, waarnemer_id: 'y', uitvoerder_id: 'z' })))
+}
+{
+  // 15. DE VIERDE AANVAL: een "levend" object (hier een getter die bij elke lezing
+  //     omklapt, zoals een ORM-rij of een proxy zou kunnen doen) mag berekenEntryHash se
+  //     interne hernaald lezen NOOIT laten afwijken van wat controleerUitvoeringBijBeslissing
+  //     daarna zelf nog eens leest. Zonder de momentopname-reparatie zou dit de derde-rol-
+  //     check kunnen omzeilen.
+  //
+  //     MET OPZET NIET via de ketting()-testhelper hierboven: die doet zelf
+  //     `{ ...e, entry_hash }` om entry_hash toe te voegen, en zo'n spread leest élke
+  //     enumerable property al EENMALIG -- het levende getter-veld is dan al "verbruikt"
+  //     en voor altijd bevroren tot een platte waarde VOORDAT het ooit in log.entries
+  //     staat, dus de aanval zou nooit bij de echte code aankomen. Bevestigd door een
+  //     eigen tegenproef (9 dec 2026): met de oude, drie-losse-lezingen-aanpak (hash
+  //     vastleggen, hash herberekenen bij de ketting-controle, dan NOG EENS los
+  //     beslissing.uitvoerder_id lezen voor de identiteitscheck) gaf dit exacte scenario
+  //     stil `{"uitkomst":"overeenkomt_en_onafhankelijk_bevestigd","derde_rol_gecontroleerd":
+  //     false}` -- de derde-rol-check werd overgeslagen, niet uitgevoerd en negatief. Deze
+  //     test bouwt de ketting daarom met de hand, zodat het levende object zelf, ongewijzigd,
+  //     in log.entries terechtkomt.
+  let gelezen = 0
+  const beslissingBasis = maakBeslissingEntry({ beslissing_id: 'b-15', gebonden_velden: GEBONDEN, beslisser_id: 'mens-alice', uitvoerder_id: 'agent-bob' })
+  const levendeBeslissing = {}
+  for (const key of Object.keys(beslissingBasis)) {
+    if (key === 'uitvoerder_id') {
+      Object.defineProperty(levendeBeslissing, key, {
+        enumerable: true,
+        get() { gelezen += 1; return gelezen <= 2 ? 'agent-bob' : undefined },
+      })
+    } else {
+      levendeBeslissing[key] = beslissingBasis[key]
+    }
+  }
+  // entry_hash rechtstreeks toekennen, GEEN spread: zodra dit via `{ ...levendeBeslissing }`
+  // zou lopen, is het precies de vroege-flattening-fout hierboven opnieuw.
+  levendeBeslissing.entry_hash = berekenEntryHash(levendeBeslissing, null)
+  const uitvoeringZelfrapportage = maakUitvoeringEntry({ beslissing_id: 'b-15', waargenomen_velden: GEBONDEN, waarnemer_id: 'agent-bob' })
+  const uitvoeringMetHash = { ...uitvoeringZelfrapportage, entry_hash: berekenEntryHash(uitvoeringZelfrapportage, levendeBeslissing.entry_hash) }
+  const log = { entries: [levendeBeslissing, uitvoeringMetHash], anchor: { signed_time_promise: 'sha256:x' } }
+  const r = controleerUitvoeringBijBeslissing('b-15', log)
+  t('15. een "levend" veld dat na vastlegging van waarde verandert, omzeilt de derde-rol-check niet (momentopname werkt, écht levend tot in log.entries)', r.uitkomst === UITKOMST.NIET_ONAFHANKELIJK_WAARGENOMEN, JSON.stringify(r) + ' (gelezen=' + gelezen + ')')
+}
+{
+  // 16. Grenswaarde, overgenomen uit een eigen eerdere aanvalsronde: uitvoerder_id exact
+  //     gelijk aan beslisser_id mag niets laten crashen of stilzwijgend anders laten lopen.
+  const beslissing = maakBeslissingEntry({ beslissing_id: 'b-16', gebonden_velden: GEBONDEN, beslisser_id: 'zelfde-x', uitvoerder_id: 'zelfde-x' })
+  const echteDerde = maakUitvoeringEntry({ beslissing_id: 'b-16', waargenomen_velden: GEBONDEN, waarnemer_id: 'waarnemer-echt' })
+  const log = { entries: ketting([beslissing, echteDerde]), anchor: { signed_time_promise: 'sha256:x' } }
+  const r = controleerUitvoeringBijBeslissing('b-16', log)
+  t('16. uitvoerder_id===beslisser_id (geen aparte uitvoerder) laat een echte derde partij nog gewoon bevestigen', r.uitkomst === UITKOMST.OVEREENKOMT_EN_ONAFHANKELIJK_BEVESTIGD, r.uitkomst)
+}
+{
+  // 17. Type-confusion op uitvoerder_id, dezelfde striktheid als op actor_id (test 9/9b/9c).
+  t('17a. maakBeslissingEntry weigert uitvoerder_id als getal', gooit(() =>
+    maakBeslissingEntry({ beslissing_id: 'b-17', gebonden_velden: GEBONDEN, beslisser_id: 'x', uitvoerder_id: 12345 })))
+  t('17b. maakBeslissingEntry weigert uitvoerder_id als array', gooit(() =>
+    maakBeslissingEntry({ beslissing_id: 'b-17', gebonden_velden: GEBONDEN, beslisser_id: 'x', uitvoerder_id: ['agent-bob'] })))
+  t('17c. maakBeslissingEntry weigert uitvoerder_id als boolean true', gooit(() =>
+    maakBeslissingEntry({ beslissing_id: 'b-17', gebonden_velden: GEBONDEN, beslisser_id: 'x', uitvoerder_id: true })))
+  t('17d. maakBeslissingEntry weigert uitvoerder_id: null', gooit(() =>
+    maakBeslissingEntry({ beslissing_id: 'b-17', gebonden_velden: GEBONDEN, beslisser_id: 'x', uitvoerder_id: null })))
+  t('17e. berekenEntryHash weigert een ruwe beslissing-entry met uitvoerder_id: null', gooit(() =>
+    berekenEntryHash({ type: 'beslissing', beslissing_id: 'b-17', hash: 'h', actor_id: 'x', uitvoerder_id: null }, null)))
+  t('17f. berekenEntryHash weigert een ruwe beslissing-entry met uitvoerder_id als getal', gooit(() =>
+    berekenEntryHash({ type: 'beslissing', beslissing_id: 'b-17', hash: 'h', actor_id: 'x', uitvoerder_id: 42 }, null)))
+  t('17g. berekenEntryHash weigert uitvoerder_id als object {} op een ruwe beslissing-entry', gooit(() =>
+    berekenEntryHash({ type: 'beslissing', beslissing_id: 'b-17', hash: 'h', actor_id: 'x', uitvoerder_id: {} }, null)))
+}
+{
+  // 18. Grenswaarde op schaal: een extreem lange uitvoerder_id (200.000 tekens) blijft
+  //     tamper-evident EN blijft de zelfrapporterende uitvoerder afwijzen.
+  const lang = 'agent-' + 'z'.repeat(200000)
+  const langAnders = 'agent-' + 'z'.repeat(199999) + 'y'
+  const metLang = maakBeslissingEntry({ beslissing_id: 'b-18', gebonden_velden: GEBONDEN, beslisser_id: 'mens-alice', uitvoerder_id: lang })
+  const metLangAnders = maakBeslissingEntry({ beslissing_id: 'b-18', gebonden_velden: GEBONDEN, beslisser_id: 'mens-alice', uitvoerder_id: langAnders })
+  const hashA = berekenEntryHash(metLang, null)
+  const hashB = berekenEntryHash(metLangAnders, null)
+  t('18a. een extreem lange uitvoerder_id met 1 ander teken aan het eind geeft een andere entry_hash (tamper-evident blijft werken op schaal)', hashA !== hashB)
+  const zelfrapportageLang = maakUitvoeringEntry({ beslissing_id: 'b-18', waargenomen_velden: GEBONDEN, waarnemer_id: lang })
+  const log = { entries: ketting([metLang, zelfrapportageLang]), anchor: { signed_time_promise: 'sha256:x' } }
+  const r = controleerUitvoeringBijBeslissing('b-18', log)
+  t('18b. een uitvoerder die zichzelf waarneemt wordt ook bij een extreem lange identiteit-string nog afgewezen', r.uitkomst === UITKOMST.NIET_ONAFHANKELIJK_WAARGENOMEN, r.uitkomst)
+}
 
 console.log('bouwstenen zelf')
 {

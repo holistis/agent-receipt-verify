@@ -40,7 +40,12 @@
 // canonicalisatie is dezelfde als attempt-identity.mjs: velddigest() over gedecodeerde,
 // gesorteerde velden, nooit over verzonden bytes -- zie dat bestand voor de volledige
 // onderbouwing. (b) De uitvoering wordt NOOIT door de beslisser/uitvoerder zelf
-// herberekend: `waarnemer_id` MOET verschillen van `beslisser_id`, naar het patroon van
+// herberekend: `waarnemer_id` MOET verschillen van `beslisser_id` EN, als de beslissing
+// een aparte `uitvoerder_id` bindt (beslisser en uitvoerder zijn twee identiteiten), ook
+// van die uitvoerder -- zonder dat tweede deel zou de uitvoerder zelf als "waarnemer"
+// kunnen optreden en toch als onafhankelijk doorglippen, zodra beslisser en uitvoerder
+// niet dezelfde partij zijn (9 dec 2026, na een externe denkoefening gevonden en meteen
+// gerepareerd). Naar het patroon van
 // attempt-identity.mjs se countersignature-recompute-or-refuse. Dit is precies het
 // verschil met AlgoVoi/TrailRecord: een zelf-gerapporteerde hash telt hier NOOIT als
 // bevestigd. (c) Beide records staan in een hash-gekettende, getuigen-bevestigde log naar
@@ -87,17 +92,20 @@ function sha256hex(tekst) {
 }
 
 /**
- * Eén kettingitem, type 'beslissing' of 'uitvoering'. Bindt het item se eigen inhoud EN
- * het vorige item se hash, naar het CT/Rekor-patroon van policy-version-binding.mjs.
+ * Valideert en bouwt de hash-basis van een AL PLATTE momentopname `e` (geen live object meer
+ * -- de aanroepers hieronder nemen die kopie precies één keer, hier wordt nooit opnieuw van
+ * een origineel object gelezen). Interne kern, gedeeld door berekenEntryHash() (voor een los
+ * stuk code dat alleen een hash wil) en keten() hieronder (voor de ketting-controle zelf, die
+ * dezelfde momentopname ook nog voor de identiteitscontroles moet kunnen hergebruiken).
  */
-export function berekenEntryHash(entry, vorigeEntryHash) {
-  if (entry?.type !== 'beslissing' && entry?.type !== 'uitvoering') {
+function _basisVanSnapshot(e, vorigeEntryHash) {
+  if (e.type !== 'beslissing' && e.type !== 'uitvoering') {
     throw new Error('entry.type moet "beslissing" of "uitvoering" zijn')
   }
-  if (typeof entry?.beslissing_id !== 'string' || !entry.beslissing_id) {
+  if (typeof e.beslissing_id !== 'string' || !e.beslissing_id) {
     throw new Error('entry.beslissing_id ontbreekt of is geen tekst')
   }
-  if (typeof entry?.hash !== 'string' || !entry.hash) {
+  if (typeof e.hash !== 'string' || !e.hash) {
     throw new Error('entry.hash ontbreekt of is geen tekst')
   }
   // Zonder deze eis zou een ontbrekende actor_id (undefined/null/weggelaten) via `===`
@@ -106,33 +114,92 @@ export function berekenEntryHash(entry, vorigeEntryHash) {
   // scoren dan een matchende. Gevonden door een eigen aanvalstest (9 dec 2026): de meest
   // realistische variant was een gewone beslissing tegen een uitvoering-entry die simpelweg
   // vergat een actor_id mee te geven.
-  if (typeof entry?.actor_id !== 'string' || !entry.actor_id) {
+  if (typeof e.actor_id !== 'string' || !e.actor_id) {
     throw new Error('entry.actor_id ontbreekt of is geen tekst')
   }
-  const basis = JSON.stringify({
+  // uitvoerder_id is alleen geldig op een 'beslissing'-entry (zie maakBeslissingEntry) en is
+  // optioneel; wanneer gezet, mag het geen leeg/niet-tekst-veld zijn, naar dezelfde eis als
+  // actor_id hierboven -- anders zou een vergeten uitvoerder_id op dezelfde manier stil
+  // kunnen wegvallen als de ontbrekende-actor_id-fout die hierboven al eerder gevonden werd.
+  if ('uitvoerder_id' in e && e.uitvoerder_id !== undefined) {
+    if (e.type !== 'beslissing') {
+      throw new Error('entry.uitvoerder_id is alleen geldig op een beslissing-entry')
+    }
+    if (typeof e.uitvoerder_id !== 'string' || !e.uitvoerder_id) {
+      throw new Error('entry.uitvoerder_id is gezet maar is geen niet-lege tekst')
+    }
+  }
+  return JSON.stringify({
     prev: vorigeEntryHash ?? null,
-    type: entry.type,
-    beslissing_id: entry.beslissing_id,
-    hash: entry.hash,
-    actor_id: entry.actor_id,
+    type: e.type,
+    beslissing_id: e.beslissing_id,
+    hash: e.hash,
+    actor_id: e.actor_id,
+    // Alleen meegenomen als het gezet is: een al vastgelegde entry van vóór dit veld bestond
+    // krijgt zo precies dezelfde hash als altijd, deze toevoeging breekt geen bestaande ketting.
+    ...(e.uitvoerder_id ? { uitvoerder_id: e.uitvoerder_id } : {}),
   })
-  return sha256hex(basis)
+}
+
+/**
+ * Eén kettingitem, type 'beslissing' of 'uitvoering'. Bindt het item se eigen inhoud EN
+ * het vorige item se hash, naar het CT/Rekor-patroon van policy-version-binding.mjs. Neemt
+ * zelf een eigen, eenmalige momentopname -- wie deze functie los aanroept (niet via keten()
+ * hieronder) krijgt dus altijd een intern consistente hash, maar zie de uitleg bij keten()
+ * voor waarom een los losstaande aanroep hiervan, gevolgd door een TWEEDE, latere, eigen
+ * lezing van het origineel, nog steeds kan afwijken.
+ */
+export function berekenEntryHash(entry, vorigeEntryHash) {
+  return sha256hex(_basisVanSnapshot({ ...entry }, vorigeEntryHash))
+}
+
+/**
+ * De ketting-controle EN de enige plek die een momentopname van elke entry maakt -- precies
+ * ÉÉN KEER per entry (`{ ...entry }`), hergebruikt voor zowel de hash-herberekening als, in
+ * `controleerUitvoeringBijBeslissing` hieronder, elke latere identiteitscontrole. GEVONDEN
+ * DOOR EEN EIGEN AANVALSTEST (9 dec 2026, na de eerste derde-rol-reparatie en de eigen
+ * aanval-en-verifieer-ronde daarop): `berekenEntryHash` alleen intern snapshotten was NIET
+ * genoeg, want `controleerUitvoeringBijBeslissing` deed daarna zelf nog een TWEEDE, latere,
+ * losse lezing van `beslissing.actor_id`/`uitvoerder_id` en `uitvoering.actor_id` voor de
+ * identiteitscontroles. Een live object (een getter die na de eerste N lezingen omklapt, naar
+ * het patroon van een ORM-rij of een proxy) kon zo een kloppende hash geven op het moment van
+ * ketting-controle, en een ANDER antwoord op het latere moment van de identiteitscontrole --
+ * precies de derde-rol-bescherming omzeilend. Door hier, op ÉÉN plek, elke entry maar één
+ * keer te lezen en die kopie overal daarna te hergebruiken, is er geen tweede moment meer
+ * waarop het origineel nog een ander antwoord zou kunnen geven. Geeft `null` terug als de
+ * ketting niet klopt (nooit een lege array: dat zou niet van "klopt, maar leeg" te
+ * onderscheiden zijn), anders de momentopnamen, op volgorde, elk met zijn eigen
+ * geverifieerde `entry_hash` erbij.
+ *
+ * Leest ook `log.entries` zelf precies één keer (in `ruweEntries` hieronder), niet drie
+ * keer los (eens voor Array.isArray, eens voor .length, eens voor de for-lus): dezelfde
+ * TOCTOU-redenering als bij een los entry-veld geldt een niveau hoger ook voor de
+ * entries-VERWIJZING zelf, als `log.entries` een getter zou zijn die bij elke lezing een
+ * andere array teruggeeft.
+ */
+function keten(log) {
+  const ruweEntries = log?.entries
+  if (!Array.isArray(ruweEntries) || ruweEntries.length === 0) return null
+  const snapshots = []
+  let vorige = null
+  for (const entry of ruweEntries) {
+    const e = { ...entry }
+    let basis
+    try {
+      basis = _basisVanSnapshot(e, vorige)
+    } catch {
+      return null
+    }
+    const verwacht = sha256hex(basis)
+    if (e.entry_hash !== verwacht) return null
+    snapshots.push(e)
+    vorige = verwacht
+  }
+  return snapshots
 }
 
 export function ketenKlopt(log) {
-  if (!Array.isArray(log?.entries) || log.entries.length === 0) return false
-  let vorige = null
-  for (const entry of log.entries) {
-    let verwacht
-    try {
-      verwacht = berekenEntryHash(entry, vorige)
-    } catch {
-      return false
-    }
-    if (entry.entry_hash !== verwacht) return false
-    vorige = entry.entry_hash
-  }
-  return true
+  return keten(log) !== null
 }
 
 /**
@@ -142,12 +209,31 @@ export function ketenKlopt(log) {
  * binding.mjs: "een module die alleen zijn eigen verzonnen vorm aankan, toetst niets in
  * de wereld"). Velden die legitiem mogen afwijken (een exacte afrekentijd, een nonce)
  * horen hier NIET in: wat niet in `gebonden_velden` staat, wordt ook niet getoetst.
+ *
+ * `uitvoerder_id` (optioneel): wanneer de beslisser (de goedkeurder) en de partij die de
+ * actie daadwerkelijk zal uitvoeren, twee verschillende identiteiten zijn (een mens keurt
+ * goed, een AI-agent voert uit), kan de beslissing dat hier vastleggen. Zonder dit veld
+ * checkte `controleerUitvoeringBijBeslissing` alleen of de waarnemer verschilt van de
+ * BESLISSER -- een uitvoerende partij die zelf de uitvoering-entry indient, zou dan ten
+ * onrechte als "onafhankelijk" doorglippen zolang die uitvoerder maar niet dezelfde
+ * identiteit als de beslisser is, precies het AlgoVoi/TrailRecord-zelfrapportagegat dat
+ * deze module beweert te dichten. Gevonden door een eigen aanvalstest (9 dec 2026, na een
+ * externe denkoefening over een derde, onbenoemde rol tussen beslisser en waarnemer).
  */
-export function maakBeslissingEntry({ beslissing_id, gebonden_velden, beslisser_id }) {
+export function maakBeslissingEntry({ beslissing_id, gebonden_velden, beslisser_id, uitvoerder_id }) {
   if (typeof beslissing_id !== 'string' || !beslissing_id) throw new Error('beslissing_id ontbreekt')
   if (!gebonden_velden || typeof gebonden_velden !== 'object') throw new Error('gebonden_velden ontbreekt')
   if (typeof beslisser_id !== 'string' || !beslisser_id) throw new Error('beslisser_id ontbreekt')
-  return { type: 'beslissing', beslissing_id, hash: velddigest(gebonden_velden), actor_id: beslisser_id }
+  if (uitvoerder_id !== undefined && (typeof uitvoerder_id !== 'string' || !uitvoerder_id)) {
+    throw new Error('uitvoerder_id is gezet maar is geen niet-lege tekst')
+  }
+  return {
+    type: 'beslissing',
+    beslissing_id,
+    hash: velddigest(gebonden_velden),
+    actor_id: beslisser_id,
+    ...(uitvoerder_id ? { uitvoerder_id } : {}),
+  }
 }
 
 /**
@@ -158,89 +244,102 @@ export function maakBeslissingEntry({ beslissing_id, gebonden_velden, beslisser_
  * functie legt alleen vast, het verifiëren gebeurt apart, net als bij policy-version-
  * binding.mjs se scheiding tussen vastleggen en controleren).
  */
-export function maakUitvoeringEntry({ beslissing_id, waargenomen_velden, waarnemer_id }) {
+export function maakUitvoeringEntry({ beslissing_id, waargenomen_velden, waarnemer_id, ...rest }) {
   if (typeof beslissing_id !== 'string' || !beslissing_id) throw new Error('beslissing_id ontbreekt')
   if (!waargenomen_velden || typeof waargenomen_velden !== 'object') throw new Error('waargenomen_velden ontbreekt')
   if (typeof waarnemer_id !== 'string' || !waarnemer_id) throw new Error('waarnemer_id ontbreekt')
+  // Een per ongeluk meegegeven uitvoerder_id hier zou anders stil verdwijnen (de aanroeper
+  // denkt dat het veld iets doet, maar dit is een uitvoering-entry, uitvoerder_id hoort
+  // alleen op een beslissing-entry) -- berekenEntryHash weigert dit al op een ruwe entry
+  // (zie de bijbehorende test), deze functie moet dezelfde fout even hard weigeren, niet
+  // zwijgend de extra sleutel laten vallen. Gevonden bij de reparatie van 9 dec 2026.
+  if ('uitvoerder_id' in rest) {
+    throw new Error('uitvoerder_id is alleen geldig op een beslissing-entry, niet op een uitvoering-entry')
+  }
   return { type: 'uitvoering', beslissing_id, hash: velddigest(waargenomen_velden), actor_id: waarnemer_id }
 }
 
 /**
  * De eigenlijke toets: hoort de uitvoering bij DEZE beslissing, onafhankelijk
- * herberekend, getuigen-bevestigd, niet achteraf gewijzigd of teruggedateerd.
+ * herberekend, getuigen-bevestigd, niet achteraf gewijzigd of teruggedateerd. `log` is
+ * het volledige, gedeelde kettingverslag; de volgorde IN de ketting is het bewijs van
+ * "eerst besloten, dan uitgevoerd", nooit een los tijdstempel-veld.
+ * `log.anchor.signed_time_promise` is, als in policy-version-binding.mjs, de
+ * ondertekende belofte van een ECHTE, onafhankelijke getuige over de ketting-staat;
+ * ontbreekt die, dan geeft deze functie ONVERIFIEERBAAR_GEEN_GETUIGE, nooit een gok.
  *
- * `log` is het volledige, gedeelde kettingverslag (beslissingen en uitvoeringen samen,
- * op volgorde van vastlegging -- de volgorde IN de ketting is het bewijs van "eerst
- * besloten, dan uitgevoerd", niet een los tijdstempel-veld, naar hetzelfde inzicht als
- * Tracekit se eigen voorstel op 9 dec: orde komt uit de ketting zelf).
- * `log.anchor.signed_time_promise` is, net als in policy-version-binding.mjs, de
- * ondertekende belofte van een ECHTE, onafhankelijke getuige over de staat van de
- * ketting op een moment. Ontbreekt die, dan geeft deze functie ONVERIFIEERBAAR_GEEN_
- * GETUIGE in plaats van een gok -- exact de zwakte die AlgoVoi en TrailRecord allebei
- * alleen op papier claimden ("Sigstore Rekor / on-chain") zonder ze echt te hebben.
+ * Vier bewust NIET-gedichte grenzen, doorgenummerd op de twee in de bestandskop. DERDE
+ * (en, in hetzelfde veld, VIJFDE): de anchor-check hieronder bevestigt alleen dat het
+ * veld AANWEZIG is, niet dat de handtekening echt en geldig is (apart
+ * verifieerprogramma, bijvoorbeeld Ed25519/Rekor), en bewijst nooit dat de getuige een
+ * ANDERE partij is dan beslisser/uitvoerder/waarnemer, noch aan welke ketting-lengte ze
+ * gebonden is. VIERDE: `uitvoerder_id` is een ONGEVERIFIEERDE, eenzijdige bewering van
+ * de beslisser, nooit bevestigd door de uitvoerder zelf -- weglating geeft dus
+ * stilzwijgend de zwakkere toets, vandaar `derde_rol_gecontroleerd` in het eindresultaat
+ * (`false` is nooit gelijk aan `true`). ZESDE: een eerdere reparatie hier ving ook
+ * "omzeiling via een inhoudelijk identieke buurbeslissing" (zelfde hash, met opzet
+ * toegestaan, zie gebonden_velden bij maakBeslissingEntry) -- INGETROKKEN (9 dec 2026,
+ * eigen vervolgaanval): zonder nonce/tijd in gebonden_velden kan niets "hetzelfde
+ * voorval, dubbel gelabeld" onderscheiden van "twee eerlijke voorvallen met toevallig
+ * dezelfde vorm", en zo'n check liet een beslisser bovendien een willekeurige identiteit
+ * permanent framen via een verzonnen buurbeslissing. Wie dit wil uitsluiten, voegt zelf
+ * een nonce/tijd toe aan gebonden_velden (zelfde oplossing als bij HERHAALD hieronder).
  */
 export function controleerUitvoeringBijBeslissing(beslissing_id, log) {
   if (typeof beslissing_id !== 'string' || !beslissing_id) {
     throw new Error('beslissing_id is verplicht')
   }
-  if (!ketenKlopt(log)) {
+  // keten() is de ENIGE plek die van log.entries zelf leest; alles hieronder werkt op
+  // de momentopnamen die hij teruggeeft (zie de uitleg bij keten() hierboven).
+  const snapshots = keten(log)
+  if (snapshots === null) {
     return { uitkomst: UITKOMST.KETEN_GEBROKEN }
   }
-  const entries = log.entries
-  const beslissingen = entries.filter((e) => e.type === 'beslissing' && e.beslissing_id === beslissing_id)
+  const beslissingen = snapshots.filter((e) => e.type === 'beslissing' && e.beslissing_id === beslissing_id)
   if (beslissingen.length === 0) {
     return { uitkomst: UITKOMST.NIET_GEVONDEN }
   }
-  // Dezelfde eis als bij dubbele uitvoeringen (zie HERHAALD hieronder), nu ook op
-  // beslissingen: de eerste van twee gelijknamige beslissingen stilzwijgend als DE
-  // beslissing lezen (de oude `findIndex`-aanpak) liet een tweede, afwijkende beslissing
-  // met dezelfde beslissing_id onopgemerkt genegeerd worden. Gevonden door een eigen
-  // aanvalstest (9 dec 2026).
+  // Dezelfde eis als bij HERHAALD hieronder, nu ook op beslissingen: de eerste van twee
+  // gelijknamige stilzwijgend als DE beslissing lezen liet een afwijkende tweede onopgemerkt.
   if (beslissingen.length > 1) {
     return { uitkomst: UITKOMST.MEERDERE_BESLISSINGEN, aantal: beslissingen.length }
   }
-  const beslissing = beslissingen[0]
-  const beslissingIdx = entries.indexOf(beslissing)
-  const uitvoeringen = entries.filter((e) => e.type === 'uitvoering' && e.beslissing_id === beslissing_id)
+  const beslissingSnap = beslissingen[0]
+  const beslissingIdx = snapshots.indexOf(beslissingSnap)
+  const uitvoeringen = snapshots.filter((e) => e.type === 'uitvoering' && e.beslissing_id === beslissing_id)
   if (uitvoeringen.length === 0) {
     return { uitkomst: UITKOMST.NIET_GEVONDEN }
   }
-  // Een eerlijke grens, dezelfde als bij TERUGGEDATEERD hierboven: zonder een eigen
-  // poging-nonce kan een onschuldige netwerk-retry (dezelfde waarnemer, dezelfde
-  // waargenomen velden, per ongeluk twee keer verstuurd) niet onderscheiden worden van
-  // een echte, kwaadaardige herhaling (twee keer dezelfde betaling daadwerkelijk laten
-  // gelden). Beide gevallen geven daarom met opzet hetzelfde, afgewezen antwoord: wie dit
-  // gebruikt en retries wil toestaan, voegt zelf een poging-nonce toe aan de gebonden
-  // velden zodat twee pogingen een andere hash krijgen.
+  // Met opzet ook afgewezen bij een onschuldige retry: zonder een eigen poging-nonce in
+  // gebonden_velden is die niet te onderscheiden van een echte, kwaadaardige herhaling.
   if (uitvoeringen.length > 1) {
     return { uitkomst: UITKOMST.HERHAALD, aantal: uitvoeringen.length }
   }
-  const uitvoering = uitvoeringen[0]
-  const uitvoeringIdx = entries.indexOf(uitvoering)
-  // De volgorde IN de ketting is het bewijs, niet een los tijdstempel: een uitvoering die
-  // vóór zijn eigen beslissing in de ketting staat, is teruggedateerd of de beslissing is
-  // achteraf ingevoegd. Beide gevallen zijn voor een buitenstaander niet te onderscheiden
-  // en moeten dus hetzelfde, afgewezen antwoord geven.
+  const uitvoeringSnap = uitvoeringen[0]
+  const uitvoeringIdx = snapshots.indexOf(uitvoeringSnap)
+  // De volgorde IN de ketting is het bewijs, niet een los tijdstempel.
   if (uitvoeringIdx < beslissingIdx) {
     return { uitkomst: UITKOMST.TERUGGEDATEERD }
   }
-  // De kern van het verschil met AlgoVoi/TrailRecord: een waarnemer die dezelfde partij
-  // is als de beslisser, is geen onafhankelijke bevestiging, ongeacht of de hash klopt.
-  if (uitvoering.actor_id === beslissing.actor_id) {
+  // Zelfrapportage door de beslisser zelf is geen onafhankelijke bevestiging, hash of niet.
+  if (uitvoeringSnap.actor_id === beslissingSnap.actor_id) {
     return { uitkomst: UITKOMST.NIET_ONAFHANKELIJK_WAARGENOMEN }
   }
-  // DERDE EERLIJKE GRENS: deze regel controleert alleen dat het VELD aanwezig is, niet
-  // dat de handtekening erachter echt en geldig is -- dat is, net als bij policy-version-
-  // binding.mjs, het werk van een apart, eigen verifieerprogramma voor het getuige-
-  // mechanisme zelf (bijvoorbeeld een losse Ed25519/Rekor-check). Wie dit veld blind
-  // aanwezig zet zonder een echte getuige erachter, krijgt hier ten onrechte een groen
-  // antwoord; dat is geen verborgen gat maar dezelfde taakverdeling als elders in deze
-  // module (vastleggen en controleren zijn APART, zie de bestandskop).
+  // DERDE ROL: een gebonden uitvoerder die zijn eigen uitvoering "waarneemt" is nog
+  // steeds zelfrapportage, ook met een andere identiteit dan de beslisser.
+  if (beslissingSnap.uitvoerder_id && uitvoeringSnap.actor_id === beslissingSnap.uitvoerder_id) {
+    return { uitkomst: UITKOMST.NIET_ONAFHANKELIJK_WAARGENOMEN }
+  }
+  // Alleen AANWEZIGHEID gecontroleerd -- DERDE/VIJFDE eerlijke grens, zie de JSDoc hierboven.
   if (!log.anchor?.signed_time_promise) {
     return { uitkomst: UITKOMST.ONVERIFIEERBAAR_GEEN_GETUIGE }
   }
-  if (uitvoering.hash !== beslissing.hash) {
+  if (uitvoeringSnap.hash !== beslissingSnap.hash) {
     return { uitkomst: UITKOMST.AFWIJKEND }
   }
-  return { uitkomst: UITKOMST.OVEREENKOMT_EN_ONAFHANKELIJK_BEVESTIGD }
+  return {
+    uitkomst: UITKOMST.OVEREENKOMT_EN_ONAFHANKELIJK_BEVESTIGD,
+    // VIERDE eerlijke grens: true alleen als DEZE beslissing een uitvoerder_id bond.
+    derde_rol_gecontroleerd: Boolean(beslissingSnap.uitvoerder_id),
+  }
 }
