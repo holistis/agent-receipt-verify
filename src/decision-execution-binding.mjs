@@ -73,6 +73,7 @@
 // van een getuige voor de ketting zelf.
 
 import { velddigest } from './attempt-identity.mjs'
+import { ed25519Klopt } from './inam-countersigned.mjs'
 import { createHash } from 'node:crypto'
 
 export const UITKOMST = Object.freeze({
@@ -203,6 +204,46 @@ export function ketenKlopt(log) {
 }
 
 /**
+ * De hash van de LAATSTE entry in een geldige ketting -- die hash dekt, via de prev-koppeling,
+ * transitief elke entry die eraan voorafging, dus is precies "waar de ketting op dit moment
+ * staat" in één enkele waarde. `null` als de ketting niet klopt of leeg is, nooit een gok.
+ */
+export function kettingHoofdHash(log) {
+  const snapshots = keten(log)
+  return snapshots === null ? null : snapshots[snapshots.length - 1].entry_hash
+}
+
+/**
+ * Sluit de HELFT van Louck/Dvir/Stulman se bevinding op het A-VIP-vervolgonderzoek (e-mail
+ * 10 dec 2026): `log.anchor.signed_time_promise` was tot nu toe een kale, ongeverifieerde
+ * tekst -- wie de hele log herschrijft kan er zomaar een nieuwe, intern consistente versie
+ * met een verzonnen getuige bij verzinnen (precies de DERDE EERLIJKE GRENS hierboven). Deze
+ * functie verifieert ECHT dat `signed_time_promise` een geldige Ed25519-handtekening is, van
+ * de meegegeven getuige (`getuigeDid`, een did:key-string), over de WERKELIJKE, actuele
+ * kettinghoofd-hash -- hergebruikt `ed25519Klopt` uit inam-countersigned.mjs, geen nieuwe
+ * crypto geschreven. Herschrijf de ketting na het tekenen, en de hoofd-hash verandert, dus de
+ * oude handtekening klopt niet meer bij de nieuwe hoofd-hash: precies de aanval die Louck
+ * beschrijft, nu afgevangen.
+ *
+ * Optioneel en apart van controleerUitvoeringBijBeslissing(), naar dezelfde scheiding als
+ * elders in deze module (vastleggen/controleren apart, zie de bestandskop): een aanroeper die
+ * deze sterkere garantie wil, roept dit expliciet aan, het blijft geen stilzwijgend onderdeel
+ * van het bestaande, al geteste contract.
+ *
+ * Bindt NOG NIET de getuige se IDENTITEIT aan een rol (beslisser/uitvoerder/waarnemer moeten
+ * daar niet mee samenvallen) -- dat blijft de VIJFDE EERLIJKE GRENS, hieronder nog steeds
+ * open: `log.anchor` draagt geen rollenveld, dus zelfs een geldige handtekening van een echte
+ * getuige bewijst nog niet dat die getuige een ANDERE partij is dan de beslisser.
+ */
+export function verifieerAnchorBijKettingHoofd(log, getuigeDid) {
+  const hoofdHash = kettingHoofdHash(log)
+  if (hoofdHash === null) return false
+  const handtekening = log.anchor?.signed_time_promise
+  if (typeof handtekening !== 'string' || !handtekening) return false
+  return ed25519Klopt(getuigeDid, hoofdHash, handtekening)
+}
+
+/**
  * Maakt een beslissing-kettingitem. `gebonden_velden` is een plat object met precies de
  * velden die de uitvoering MOET matchen (bijvoorbeeld payTo/asset/amount/scheme, of iets
  * anders -- deze module schrijft geen vast schema voor, naar de les uit acceptance-
@@ -268,12 +309,14 @@ export function maakUitvoeringEntry({ beslissing_id, waargenomen_velden, waarnem
  * ondertekende belofte van een ECHTE, onafhankelijke getuige over de ketting-staat;
  * ontbreekt die, dan geeft deze functie ONVERIFIEERBAAR_GEEN_GETUIGE, nooit een gok.
  *
- * Vier bewust NIET-gedichte grenzen, doorgenummerd op de twee in de bestandskop. DERDE
- * (en, in hetzelfde veld, VIJFDE): de anchor-check hieronder bevestigt alleen dat het
- * veld AANWEZIG is, niet dat de handtekening echt en geldig is (apart
- * verifieerprogramma, bijvoorbeeld Ed25519/Rekor), en bewijst nooit dat de getuige een
- * ANDERE partij is dan beslisser/uitvoerder/waarnemer, noch aan welke ketting-lengte ze
- * gebonden is. VIERDE: `uitvoerder_id` is een ONGEVERIFIEERDE, eenzijdige bewering van
+ * Vier bewust NIET-gedichte grenzen, doorgenummerd op de twee in de bestandskop. DERDE:
+ * de anchor-check hieronder bevestigt zelf alleen dat het veld AANWEZIG is, niet dat de
+ * handtekening echt en geldig is -- wie die sterkere garantie wil, roept zelf ook
+ * verifieerAnchorBijKettingHoofd() aan (apart, zie die functie: reeds een echte
+ * Ed25519-verificatie, geen belofte meer op papier). VIJFDE, nog volledig open: zelfs een
+ * geldige handtekening bewijst nooit dat de getuige een ANDERE partij is dan
+ * beslisser/uitvoerder/waarnemer -- `log.anchor` draagt geen rollenveld. VIERDE:
+ * `uitvoerder_id` is een ONGEVERIFIEERDE, eenzijdige bewering van
  * de beslisser, nooit bevestigd door de uitvoerder zelf -- weglating geeft dus
  * stilzwijgend de zwakkere toets, vandaar `derde_rol_gecontroleerd` in het eindresultaat
  * (`false` is nooit gelijk aan `true`). ZESDE: een eerdere reparatie hier ving ook

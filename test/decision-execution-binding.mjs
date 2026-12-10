@@ -8,7 +8,8 @@
 // ontwerp in plaats van naar AP2: zelf-waarneming (de AlgoVoi/TrailRecord-zwakte),
 // terugdatering, herhaling, en kettingbreuk.
 
-import { berekenEntryHash, ketenKlopt, maakBeslissingEntry, maakUitvoeringEntry, controleerUitvoeringBijBeslissing, UITKOMST } from '../src/decision-execution-binding.mjs'
+import { berekenEntryHash, ketenKlopt, maakBeslissingEntry, maakUitvoeringEntry, controleerUitvoeringBijBeslissing, kettingHoofdHash, verifieerAnchorBijKettingHoofd, UITKOMST } from '../src/decision-execution-binding.mjs'
+import { generateKeyPairSync, sign as edSign } from 'node:crypto'
 
 let goed = 0, fout = 0
 const t = (naam, ok, extra = '') => {
@@ -18,6 +19,28 @@ const t = (naam, ok, extra = '') => {
 const gooit = (f) => { try { f(); return false } catch { return true } }
 
 const GEBONDEN = { payTo: '0xabc', asset: 'USDC', amount: '100', scheme: 'exact' }
+
+// Een echte Ed25519-sleutel + did:key-string, alleen voor deze test: de bron bevat enkel
+// didNaarSleutel() (decoderen van een bestaand did:key), geen encoder, want de echte
+// verifieerder construeert nooit zelf een did:key. B58-encode hier is dus bewust TESTCODE,
+// niet iets dat ook in src/ hoort.
+const B58_ALFABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+function base58encode(buf) {
+  let getal = 0n
+  for (const b of buf) getal = getal * 256n + BigInt(b)
+  let uit = ''
+  while (getal > 0n) { uit = B58_ALFABET[Number(getal % 58n)] + uit; getal /= 58n }
+  for (const b of buf) { if (b === 0) uit = '1' + uit; else break }
+  return uit || '1'
+}
+function maakGetuige() {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+  const der = publicKey.export({ type: 'spki', format: 'der' })
+  const rauweSleutel = der.subarray(der.length - 32)
+  const did = 'did:key:z' + base58encode(Buffer.concat([Buffer.from([0xed, 0x01]), rauweSleutel]))
+  const teken = (tekst) => edSign(null, Buffer.from(tekst, 'utf8'), privateKey).toString('base64')
+  return { did, teken }
+}
 
 function ketting(entries) {
   const metHash = []
@@ -339,6 +362,35 @@ console.log('geplante fouten: elk moet de JUISTE, eigen uitkomst geven, niet zom
   const log = { entries: ketting([metLang, zelfrapportageLang]), anchor: { signed_time_promise: 'sha256:x' } }
   const r = controleerUitvoeringBijBeslissing('b-18', log)
   t('18b. een uitvoerder die zichzelf waarneemt wordt ook bij een extreem lange identiteit-string nog afgewezen', r.uitkomst === UITKOMST.NIET_ONAFHANKELIJK_WAARGENOMEN, r.uitkomst)
+}
+{
+  // 19. GEVONDEN DOOR LOUCK/DVIR/STULMAN (A-VIP-auteurs, e-mail 10 dec 2026): zonder een
+  //     ECHTE handtekening op de anchor kan wie de hele log schrijft hem gewoon herschrijven
+  //     met een verzonnen getuige en opnieuw berekenen -- intern consistent, maar nergens
+  //     onafhankelijk bevestigd. verifieerAnchorBijKettingHoofd() dicht dit: een geldige
+  //     Ed25519-handtekening over de ACTUELE kettinghoofd-hash, niet alleen een aanwezig veld.
+  const getuige = maakGetuige()
+  const beslissing = maakBeslissingEntry({ beslissing_id: 'b-19', gebonden_velden: GEBONDEN, beslisser_id: 'mens-alice' })
+  const uitvoering = maakUitvoeringEntry({ beslissing_id: 'b-19', waargenomen_velden: GEBONDEN, waarnemer_id: 'waarnemer-charlie' })
+  const entries = ketting([beslissing, uitvoering])
+  const hoofdHash = kettingHoofdHash({ entries })
+  const logEcht = { entries, anchor: { signed_time_promise: getuige.teken(hoofdHash) } }
+  t('19a. een echte Ed25519-handtekening over de actuele kettinghoofd-hash verifieert', verifieerAnchorBijKettingHoofd(logEcht, getuige.did) === true)
+
+  // 19b. DE AANVAL ZELF: de ketting herschrijven (een extra, legitiem uitziende entry erbij)
+  //      NA het tekenen. De oude handtekening blijft syntactisch aanwezig, maar dekt niet meer
+  //      de nieuwe kettinghoofd-hash -- precies het scenario dat Louck beschrijft.
+  const extraBeslissing = maakBeslissingEntry({ beslissing_id: 'b-19-extra', gebonden_velden: GEBONDEN, beslisser_id: 'mens-alice' })
+  const herschreven = ketting([beslissing, uitvoering, extraBeslissing])
+  const logHerschreven = { entries: herschreven, anchor: { signed_time_promise: getuige.teken(hoofdHash) } }
+  t('19b. de oude handtekening (over de oude hoofd-hash) klopt niet meer nadat de ketting is herschreven', verifieerAnchorBijKettingHoofd(logHerschreven, getuige.did) === false)
+
+  t('19c. een niet-ingevulde handtekening geeft false, geen gok', verifieerAnchorBijKettingHoofd({ entries, anchor: {} }, getuige.did) === false)
+  t('19d. een ontbrekende anchor geeft false, geen crash', verifieerAnchorBijKettingHoofd({ entries }, getuige.did) === false)
+  t('19e. een gebroken ketting geeft false, er is geen hoofd-hash om tegen te verifiëren', verifieerAnchorBijKettingHoofd({ entries: [{ ...entries[0], entry_hash: 'sha256:kapot' }, entries[1]], anchor: logEcht.anchor }, getuige.did) === false)
+
+  const anderGetuige = maakGetuige()
+  t('19f. een geldige handtekening van de VERKEERDE getuige (ander sleutelpaar) klopt niet', verifieerAnchorBijKettingHoofd(logEcht, anderGetuige.did) === false)
 }
 
 console.log('bouwstenen zelf')
