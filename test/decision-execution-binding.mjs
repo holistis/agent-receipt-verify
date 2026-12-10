@@ -431,6 +431,37 @@ console.log('geplante fouten: elk moet de JUISTE, eigen uitkomst geven, niet zom
   t('20g. een getuigeDid die geen tekst is (getal) wordt ook geweigerd', gooit(() => controleerUitvoeringBijBeslissing('b-20', logEcht, 123)))
 }
 
+{
+  // 21. GEVONDEN DOOR EEN EXTERNE TEGENLEZING, zelf bevestigd met een losstaand bewijsscript
+  //     vóór de reparatie (10 dec 2026): controleerUitvoeringBijBeslissing deed zijn eigen
+  //     keten(log)-lezing, en riep DAARNA verifieerAnchorBijKettingHoofd(log, getuigeDid) aan,
+  //     die ZELF nog eens, onafhankelijk, log.entries en log.anchor las -- een TWEEDE lezing
+  //     van exact de velden die de eerste lezing al vastlegde. Een log.entries-getter die bij
+  //     de tweede lezing een ANDERE, zelf kloppende ketting teruggeeft (zelfde dreigingsmodel
+  //     als test 15, nu op het niveau van de hele entries-array) liet de identiteits-/
+  //     inhoudscontroles op ketting A draaien en de handtekening-controle op ketting B.
+  const getuige = maakGetuige()
+  const beslissing = maakBeslissingEntry({ beslissing_id: 'b-21', gebonden_velden: GEBONDEN, beslisser_id: 'mens-alice' })
+  const uitvoering = maakUitvoeringEntry({ beslissing_id: 'b-21', waargenomen_velden: GEBONDEN, waarnemer_id: 'waarnemer-charlie' })
+  const ketenA = ketting([beslissing, uitvoering])
+
+  const extraBeslissing = maakBeslissingEntry({ beslissing_id: 'b-21-extra', gebonden_velden: GEBONDEN, beslisser_id: 'mens-alice' })
+  const ketenB = ketting([beslissing, uitvoering, extraBeslissing])
+  const hoofdHashB = kettingHoofdHash({ entries: ketenB })
+  // Getekend over ketenB se hoofd-hash, NOOIT over ketenA -- A is de ketting die de rest van
+  // de toets gebruikt, dus een "bevestigd" hier zou een handtekening over een ANDERE ketting
+  // laten meetellen als bewijs voor deze.
+  const anchor = { signed_time_promise: getuige.teken(hoofdHashB) }
+
+  let lezingen = 0
+  const log = { anchor }
+  Object.defineProperty(log, 'entries', { enumerable: true, get() { lezingen += 1; return lezingen === 1 ? ketenA : ketenB } })
+
+  const r = controleerUitvoeringBijBeslissing('b-21', log, getuige.did)
+  t('21. de handtekening-check gebruikt dezelfde momentopname als de rest van de toets, nooit een tweede, latere lezing van log.entries', r.uitkomst === UITKOMST.ANCHOR_HANDTEKENING_ONGELDIG, JSON.stringify(r) + ' (lezingen=' + lezingen + ')')
+  t('21b. log.entries wordt hierbij precies ÉÉN keer gelezen, niet twee keer', lezingen === 1, 'lezingen=' + lezingen)
+}
+
 console.log('bouwstenen zelf')
 {
   t('berekenEntryHash eist een geldig type', gooit(() => berekenEntryHash({ beslissing_id: 'x', hash: 'y' }, null)))

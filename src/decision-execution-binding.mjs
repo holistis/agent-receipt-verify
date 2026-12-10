@@ -7,10 +7,9 @@
 // buitenstaander dat narekenen zonder de uitvoerder op zijn woord te geloven.
 //
 // AANLEIDING (koning, 9 dec 2026, via Ronald Maduna/Inntris): de Bank Policy Institute-
-// principes van 8 dec 2026 vragen om identificeerbare agent-acties en herleidbare
-// records, maar leggen geen cryptografische koppeling op tussen een specifieke
-// goedkeuring en de daadwerkelijk uitgevoerde actie. Vier onafhankelijke onderzoeks-
-// rondes, zelf gelezen, voor er iets gebouwd werd:
+// principes van 8 dec 2026 vragen om identificeerbare agent-acties en herleidbare records,
+// maar leggen geen cryptografische koppeling op tussen een goedkeuring en de daadwerkelijk
+// uitgevoerde actie. Vier onderzoeksrondes, zelf gelezen, voor er iets gebouwd werd:
 //
 //  1. "Signing the Transaction but Not the Decision: Whisper Attacks and a Binding
 //     Defense for AP2" (Louck/Dvir/Stulman, arXiv 2609.11757, met TLA+-bewijzen). Lost
@@ -24,17 +23,16 @@
 //     beslissing hoort. Nooit getest op x402; de echte melding bij de leverancier stond
 //     bij publicatie na 90 dagen nog zonder besluit over een reparatie.
 //  2. draft-hopley-x402-retention-chain (AlgoVoi, solo IETF-inzending, geen adoptie) en
-//  3. het TrailRecord/Mycelium Trails-voorstel (x402-foundation/x402 issue 2332, nooit
-//     een maintainer-reactie) hebben allebei DEZELFDE zwakte: een hash bewijst alleen dat
-//     een paar velden ONDERLING kloppen, niet dat de inhoud waar is. Beide laten de
-//     uitvoerende partij zelf het bindende record berekenen; niets dwingt een tweede,
-//     onafhankelijke partij om mee te tekenen. Wie de keten ook berekent, kan een intern
-//     consistente hash produceren voor verzonnen inhoud.
+//  3. het TrailRecord/Mycelium Trails-voorstel (x402-foundation/x402 issue 2332, nooit een
+//     maintainer-reactie) hebben allebei DEZELFDE zwakte: een hash bewijst alleen dat een
+//     paar velden ONDERLING kloppen, niet dat de inhoud waar is. De uitvoerende partij
+//     berekent zelf het bindende record, zonder dat een tweede, onafhankelijke partij
+//     meetekent: wie de keten berekent, kan zo een intern consistente hash produceren.
 //  4. Hardware-attestatie (TEE/SGX/Nitro Enclaves) bewijst alleen WELK programma draaide,
 //     niet of het beleid juist is toegepast, en voegt de hardwarefabrikant toe als nieuwe
-//     vertrouwenspartij. Letterlijke conclusie van dat onderzoek: een getuigen-ketting
-//     (Certificate Transparency/Sigstore Rekor-patroon) combineren met dit probleem is
-//     "open ontwerpruimte, geen bestaand patroon".
+//     vertrouwenspartij. Conclusie van dat onderzoek: een getuigen-ketting (Certificate
+//     Transparency/Sigstore Rekor-patroon) combineren met dit probleem is "open
+//     ontwerpruimte, geen bestaand patroon".
 //
 // WAT HIER ANDERS GAAT, gebouwd op onze eigen, al geteste bouwstenen. (a) De
 // canonicalisatie is dezelfde als attempt-identity.mjs: velddigest() over gedecodeerde,
@@ -45,32 +43,28 @@
 // van die uitvoerder -- zonder dat tweede deel zou de uitvoerder zelf als "waarnemer"
 // kunnen optreden en toch als onafhankelijk doorglippen, zodra beslisser en uitvoerder
 // niet dezelfde partij zijn (9 dec 2026, na een externe denkoefening gevonden en meteen
-// gerepareerd). Naar het patroon van
-// attempt-identity.mjs se countersignature-recompute-or-refuse. Dit is precies het
-// verschil met AlgoVoi/TrailRecord: een zelf-gerapporteerde hash telt hier NOOIT als
-// bevestigd. (c) Beide records staan in een hash-gekettende, getuigen-bevestigde log naar
-// HETZELFDE PATROON als policy-version-binding.mjs (een eigen, apart logboek, geen
-// gedeelde entries-lijst), zodat een buitenstaander kan narekenen dat de
-// beslissing echt VOOR de uitvoering in de ketting stond (geen terugdatering) en dat
+// gerepareerd). Naar het patroon van attempt-identity.mjs se countersignature-recompute-
+// or-refuse. Dit is precies het verschil met AlgoVoi/TrailRecord: een zelf-gerapporteerde
+// hash telt hier NOOIT als bevestigd. (c) Beide records staan in een hash-gekettende,
+// getuigen-bevestigde log naar HETZELFDE PATROON als policy-version-binding.mjs (een eigen,
+// apart logboek, geen gedeelde entries-lijst), zodat een buitenstaander kan narekenen dat
+// de beslissing echt VOOR de uitvoering in de ketting stond (geen terugdatering) en dat
 // geen van beide achteraf gewijzigd is.
 //
-// EERLIJKE GRENS, drie keer met opzet herhaald omdat het de kern is: dit bewijst dat
-// uitvoering en beslissing bij elkaar horen, NOOIT dat de beslissing zelf verstandig was.
-// Een beslissing genomen op een gelogen feit (Selection Whisper) en een uitvoering die
-// precies die (foute) beslissing volgt, geeft hier terecht een groen antwoord. Dat is
-// geen gat in deze module; dat is de grens die het A-VIP-paper zelf ook trekt.
+// EERLIJKE GRENS, met opzet herhaald omdat het de kern is: dit bewijst dat uitvoering en
+// beslissing bij elkaar horen, NOOIT dat de beslissing zelf verstandig was. Een beslissing
+// genomen op een gelogen feit (Selection Whisper) en een uitvoering die precies die (foute)
+// beslissing volgt, geeft hier terecht een groen antwoord -- geen gat, maar de grens die
+// het A-VIP-paper zelf ook trekt.
 //
 // TWEEDE EERLIJKE GRENS: "onafhankelijk" betekent hier een ANDERE IDENTITEIT dan de
-// beslisser, niet "onmogelijk om te misleiden". Een waarnemer die zelf omkoopbaar is of
-// samenspant met de uitvoerder, kan nog steeds een eerlijk-ogend, intern consistent
-// uitvoeringsrecord schrijven voor iets dat niet echt zo gebeurde -- de cryptografie
-// vangt een VERSCHIL tussen wat beweerd en wat gedaan is, ze vangt geen samenspanning
-// tussen twee partijen die beide liegen. Dit is dezelfde grens die het hardware-
-// attestatie-onderzoek noemt voor de policy-engine/hub die zelf de ongeverifieerde
-// vertrouwensbasis blijft: hoe onafhankelijker en hoe meer in aantal de waarnemers, hoe
-// kleiner dat risico, maar het verdwijnt nooit volledig. Wie dit gebruikt, moet zelf
-// kiezen wie waarnemer mag zijn, en diezelfde zorgvuldigheid toepassen als bij het kiezen
-// van een getuige voor de ketting zelf.
+// beslisser, niet "onmogelijk om te misleiden". Een omkoopbare waarnemer die samenspant
+// met de uitvoerder kan nog steeds een eerlijk-ogend, intern consistent uitvoeringsrecord
+// schrijven voor iets dat niet echt zo gebeurde -- de cryptografie vangt een VERSCHIL
+// tussen wat beweerd en wat gedaan is, geen samenspanning tussen twee partijen die beide
+// liegen (dezelfde grens die het hardware-attestatie-onderzoek noemt voor de policy-
+// engine/hub). Wie dit gebruikt, kiest zelf wie waarnemer mag zijn, met dezelfde zorg als
+// bij het kiezen van een getuige voor de ketting zelf.
 
 import { velddigest } from './attempt-identity.mjs'
 import { ed25519Klopt } from './inam-countersigned.mjs'
@@ -224,11 +218,10 @@ export function kettingHoofdHash(log) {
  * Herschrijf de ketting na het tekenen, en de hoofd-hash verandert, dus de oude handtekening
  * klopt niet meer: precies de aanval die Louck beschrijft, nu afgevangen.
  *
- * Blijft als los, standalone export bruikbaar. SINDS 10 dec 2026 ook, OPT-IN, bereikbaar via
- * het derde, optionele `getuigeDid`-argument van controleerUitvoeringBijBeslissing() zelf:
- * geef je dat mee, dan voert die ÉÉN aanroep ook deze echte verificatie uit in plaats van
- * alleen aanwezigheid te checken. Zonder dat argument: oud, zwakker gedrag, achterwaarts
- * compatibel -- een ECHTE upgrade bij opt-in, geen los te vergeten tweede functie meer.
+ * Standalone export voor wie ALLEEN de anchor wil checken. controleerUitvoeringBijBeslissing()
+ * roept dit met OPZET NIET aan voor zijn eigen optionele `getuigeDid`-argument -- dat zou
+ * log.entries/log.anchor een tweede keer lezen, zie de TOCTOU-uitleg daar. Die functie voert
+ * dezelfde Ed25519-check zelf uit, op de AL genomen momentopname.
  *
  * Bindt NOG NIET de getuige se IDENTITEIT aan een rol -- dat blijft de VIJFDE EERLIJKE GRENS,
  * hieronder nog steeds open: `log.anchor` draagt geen rollenveld, dus zelfs een geldige
@@ -310,28 +303,26 @@ export function maakUitvoeringEntry({ beslissing_id, waargenomen_velden, waarnem
  * ontbreekt die, dan geeft deze functie ONVERIFIEERBAAR_GEEN_GETUIGE, nooit een gok.
  *
  * Vier bewust NIET-gedichte grenzen, doorgenummerd op de twee in de bestandskop. DERDE:
- * zonder `getuigeDid` (did:key) checkt de anchor-check hieronder alleen AANWEZIGHEID. Mét
- * `getuigeDid` voert deze functie ZELF de echte Ed25519-verificatie uit
- * (verifieerAnchorBijKettingHoofd()) en geeft ANCHOR_HANDTEKENING_ONGELDIG terug als die
- * faalt -- opt-in, zonder dit argument blijft het oude gedrag ongewijzigd. VIJFDE, nog
- * volledig open: zelfs een geldige handtekening bewijst nooit dat de getuige een ANDERE
- * partij is dan beslisser/uitvoerder/waarnemer, en ook niet WANNEER getekend is -- `log.anchor`
- * draagt geen rollenveld of eigen tijdsbewijs. VIERDE: `uitvoerder_id` is een ONGEVERIFIEERDE,
- * eenzijdige bewering van de beslisser, nooit bevestigd door de uitvoerder zelf -- weglating
- * geeft dus stilzwijgend de zwakkere toets, vandaar `derde_rol_gecontroleerd` in het
- * eindresultaat (`false` is nooit gelijk aan `true`). ZESDE: "omzeiling via een inhoudelijk
- * identieke buurbeslissing" (zelfde hash, met opzet toegestaan, zie gebonden_velden bij
- * maakBeslissingEntry) is INGETROKKEN (9 dec 2026): zonder nonce/tijd in gebonden_velden kan
- * niets "hetzelfde voorval, dubbel gelabeld" onderscheiden van "twee eerlijke voorvallen met
- * toevallig dezelfde vorm". Wie dit wil uitsluiten, voegt zelf een nonce/tijd toe aan
- * gebonden_velden (zelfde oplossing als bij HERHAALD hieronder).
+ * zonder `getuigeDid` (did:key) checkt de anchor-check hieronder alleen AANWEZIGHEID; mét
+ * `getuigeDid` doet deze functie zelf de echte Ed25519-check op de hoofd-hash van de AL
+ * genomen snapshots (geen aanroep van verifieerAnchorBijKettingHoofd, zie de TOCTOU-uitleg
+ * verderop) en geeft ANCHOR_HANDTEKENING_ONGELDIG terug als die faalt -- opt-in, zonder dit
+ * argument blijft het oude gedrag ongewijzigd. VIJFDE, nog volledig open: zelfs een geldige
+ * handtekening bewijst nooit dat de getuige een ANDERE partij is dan beslisser/uitvoerder/
+ * waarnemer, en ook niet WANNEER getekend is. VIERDE: `uitvoerder_id` is een ONGEVERIFIEERDE,
+ * eenzijdige bewering van de beslisser -- weglating geeft stilzwijgend de zwakkere toets,
+ * vandaar `derde_rol_gecontroleerd` in het eindresultaat (`false` ≠ `true`). ZESDE: "omzeiling
+ * via een inhoudelijk identieke buurbeslissing" is INGETROKKEN (9 dec 2026): zonder nonce/tijd
+ * in gebonden_velden kan niets "hetzelfde voorval, dubbel gelabeld" onderscheiden van "twee
+ * eerlijke voorvallen met toevallig dezelfde vorm" -- wie dit wil uitsluiten, voegt zelf een
+ * nonce/tijd toe aan gebonden_velden.
  */
 export function controleerUitvoeringBijBeslissing(beslissing_id, log, getuigeDid) {
   if (typeof beslissing_id !== 'string' || !beslissing_id) {
     throw new Error('beslissing_id is verplicht')
   }
-  // Zelfde eis als uitvoerder_id bij maakBeslissingEntry: niet meegeven is geldig (oud gedrag),
-  // wél meegeven met een lege/niet-tekst-waarde is een aanroeper-fout, geen stille terugval.
+  // Zelfde eis als uitvoerder_id: niet meegeven is geldig (oud gedrag), wél meegeven met
+  // een lege/niet-tekst-waarde is een aanroeper-fout, geen stille terugval.
   if (getuigeDid !== undefined && (typeof getuigeDid !== 'string' || !getuigeDid)) {
     throw new Error('getuigeDid is gezet maar is geen niet-lege tekst')
   }
@@ -376,15 +367,24 @@ export function controleerUitvoeringBijBeslissing(beslissing_id, log, getuigeDid
   if (beslissingSnap.uitvoerder_id && uitvoeringSnap.actor_id === beslissingSnap.uitvoerder_id) {
     return { uitkomst: UITKOMST.NIET_ONAFHANKELIJK_WAARGENOMEN }
   }
-  // Zonder getuigeDid alleen AANWEZIGHEID gecontroleerd -- DERDE/VIJFDE eerlijke grens, zie
-  // de JSDoc hierboven.
-  if (!log.anchor?.signed_time_promise) {
+  // GEVONDEN DOOR EEN EXTERNE TEGENLEZING, zelf bevestigd (10 dec 2026, zie test 21): hier
+  // verifieerAnchorBijKettingHoofd(log, ...) aanroepen zou log.entries/log.anchor een TWEEDE,
+  // onafhankelijke keer lezen -- hetzelfde TOCTOU-patroon dat keten() al repareert, nu via de
+  // anchor-integratie opnieuw binnengeslopen (een entries-getter die bij lezing 2 ketting B
+  // teruggeeft, zou de inhoud/identiteit op A laten draaien en de handtekening op B). Daarom
+  // hieronder alleen de AL genomen `snapshots` en deze ene lezing van `handtekening`, nooit
+  // nog een aanroep van verifieerAnchorBijKettingHoofd/kettingHoofdHash.
+  const handtekening = log.anchor?.signed_time_promise
+  // Zonder getuigeDid alleen AANWEZIGHEID gecontroleerd -- DERDE/VIJFDE grens, JSDoc hierboven.
+  if (!handtekening) {
     return { uitkomst: UITKOMST.ONVERIFIEERBAAR_GEEN_GETUIGE }
   }
-  // Met getuigeDid: de ECHTE handtekening-verificatie, binnen deze ene aanroep, in plaats
-  // van een los te vergeten tweede aanroep (zie de JSDoc bij verifieerAnchorBijKettingHoofd).
-  if (getuigeDid && !verifieerAnchorBijKettingHoofd(log, getuigeDid)) {
-    return { uitkomst: UITKOMST.ANCHOR_HANDTEKENING_ONGELDIG }
+  if (getuigeDid) {
+    const hoofdHash = snapshots[snapshots.length - 1].entry_hash
+    const geldig = typeof handtekening === 'string' && ed25519Klopt(getuigeDid, hoofdHash, handtekening)
+    if (!geldig) {
+      return { uitkomst: UITKOMST.ANCHOR_HANDTEKENING_ONGELDIG }
+    }
   }
   if (uitvoeringSnap.hash !== beslissingSnap.hash) {
     return { uitkomst: UITKOMST.AFWIJKEND }
