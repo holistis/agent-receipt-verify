@@ -217,14 +217,12 @@ export function kettingHoofdHash(log) {
 /**
  * Sluit de HELFT van Louck/Dvir/Stulman se bevinding op het A-VIP-vervolgonderzoek (e-mail
  * 10 dec 2026): `log.anchor.signed_time_promise` was tot nu toe een kale, ongeverifieerde
- * tekst -- wie de hele log herschrijft kan er zomaar een nieuwe, intern consistente versie
- * met een verzonnen getuige bij verzinnen (precies de DERDE EERLIJKE GRENS hierboven). Deze
- * functie verifieert ECHT dat `signed_time_promise` een geldige Ed25519-handtekening is, van
- * de meegegeven getuige (`getuigeDid`, een did:key-string), over de WERKELIJKE, actuele
- * kettinghoofd-hash -- hergebruikt `ed25519Klopt` uit inam-countersigned.mjs, geen nieuwe
- * crypto geschreven. Herschrijf de ketting na het tekenen, en de hoofd-hash verandert, dus de
- * oude handtekening klopt niet meer bij de nieuwe hoofd-hash: precies de aanval die Louck
- * beschrijft, nu afgevangen.
+ * tekst -- wie de hele log herschrijft kan zomaar een nieuwe, intern consistente versie met
+ * een verzonnen getuige verzinnen (DERDE EERLIJKE GRENS hierboven). Verifieert ECHT dat
+ * `signed_time_promise` een geldige Ed25519-handtekening is, van `getuigeDid` (did:key), over
+ * de WERKELIJKE, actuele kettinghoofd-hash -- hergebruikt `ed25519Klopt`, geen nieuwe crypto.
+ * Herschrijf de ketting na het tekenen, en de hoofd-hash verandert, dus de oude handtekening
+ * klopt niet meer: precies de aanval die Louck beschrijft, nu afgevangen.
  *
  * Blijft als los, standalone export bruikbaar. SINDS 10 dec 2026 ook, OPT-IN, bereikbaar via
  * het derde, optionele `getuigeDid`-argument van controleerUitvoeringBijBeslissing() zelf:
@@ -232,10 +230,10 @@ export function kettingHoofdHash(log) {
  * alleen aanwezigheid te checken. Zonder dat argument: oud, zwakker gedrag, achterwaarts
  * compatibel -- een ECHTE upgrade bij opt-in, geen los te vergeten tweede functie meer.
  *
- * Bindt NOG NIET de getuige se IDENTITEIT aan een rol (beslisser/uitvoerder/waarnemer moeten
- * daar niet mee samenvallen) -- dat blijft de VIJFDE EERLIJKE GRENS, hieronder nog steeds
- * open: `log.anchor` draagt geen rollenveld, dus zelfs een geldige handtekening van een echte
- * getuige bewijst nog niet dat die getuige een ANDERE partij is dan de beslisser.
+ * Bindt NOG NIET de getuige se IDENTITEIT aan een rol -- dat blijft de VIJFDE EERLIJKE GRENS,
+ * hieronder nog steeds open: `log.anchor` draagt geen rollenveld, dus zelfs een geldige
+ * handtekening van een echte getuige bewijst nog niet dat die getuige een ANDERE partij is
+ * dan de beslisser. En zelfs een vertrouwde sleutel bewijst niet WANNEER getekend is.
  */
 export function verifieerAnchorBijKettingHoofd(log, getuigeDid) {
   const hoofdHash = kettingHoofdHash(log)
@@ -312,28 +310,30 @@ export function maakUitvoeringEntry({ beslissing_id, waargenomen_velden, waarnem
  * ontbreekt die, dan geeft deze functie ONVERIFIEERBAAR_GEEN_GETUIGE, nooit een gok.
  *
  * Vier bewust NIET-gedichte grenzen, doorgenummerd op de twee in de bestandskop. DERDE:
- * zonder het optionele derde argument `getuigeDid` (did:key) checkt de anchor-check hieronder
- * alleen AANWEZIGHEID. Mét `getuigeDid` voert deze functie ZELF de echte Ed25519-verificatie
- * uit (verifieerAnchorBijKettingHoofd()) en geeft ANCHOR_HANDTEKENING_ONGELDIG terug als die
- * faalt -- opt-in, want zonder dit argument blijft het oude gedrag ongewijzigd. VIJFDE, nog
- * volledig open: zelfs een
- * geldige handtekening bewijst nooit dat de getuige een ANDERE partij is dan
- * beslisser/uitvoerder/waarnemer -- `log.anchor` draagt geen rollenveld. VIERDE:
- * `uitvoerder_id` is een ONGEVERIFIEERDE, eenzijdige bewering van
- * de beslisser, nooit bevestigd door de uitvoerder zelf -- weglating geeft dus
- * stilzwijgend de zwakkere toets, vandaar `derde_rol_gecontroleerd` in het eindresultaat
- * (`false` is nooit gelijk aan `true`). ZESDE: een eerdere reparatie hier ving ook
- * "omzeiling via een inhoudelijk identieke buurbeslissing" (zelfde hash, met opzet
- * toegestaan, zie gebonden_velden bij maakBeslissingEntry) -- INGETROKKEN (9 dec 2026,
- * eigen vervolgaanval): zonder nonce/tijd in gebonden_velden kan niets "hetzelfde
- * voorval, dubbel gelabeld" onderscheiden van "twee eerlijke voorvallen met toevallig
- * dezelfde vorm", en zo'n check liet een beslisser bovendien een willekeurige identiteit
- * permanent framen via een verzonnen buurbeslissing. Wie dit wil uitsluiten, voegt zelf
- * een nonce/tijd toe aan gebonden_velden (zelfde oplossing als bij HERHAALD hieronder).
+ * zonder `getuigeDid` (did:key) checkt de anchor-check hieronder alleen AANWEZIGHEID. Mét
+ * `getuigeDid` voert deze functie ZELF de echte Ed25519-verificatie uit
+ * (verifieerAnchorBijKettingHoofd()) en geeft ANCHOR_HANDTEKENING_ONGELDIG terug als die
+ * faalt -- opt-in, zonder dit argument blijft het oude gedrag ongewijzigd. VIJFDE, nog
+ * volledig open: zelfs een geldige handtekening bewijst nooit dat de getuige een ANDERE
+ * partij is dan beslisser/uitvoerder/waarnemer, en ook niet WANNEER getekend is -- `log.anchor`
+ * draagt geen rollenveld of eigen tijdsbewijs. VIERDE: `uitvoerder_id` is een ONGEVERIFIEERDE,
+ * eenzijdige bewering van de beslisser, nooit bevestigd door de uitvoerder zelf -- weglating
+ * geeft dus stilzwijgend de zwakkere toets, vandaar `derde_rol_gecontroleerd` in het
+ * eindresultaat (`false` is nooit gelijk aan `true`). ZESDE: "omzeiling via een inhoudelijk
+ * identieke buurbeslissing" (zelfde hash, met opzet toegestaan, zie gebonden_velden bij
+ * maakBeslissingEntry) is INGETROKKEN (9 dec 2026): zonder nonce/tijd in gebonden_velden kan
+ * niets "hetzelfde voorval, dubbel gelabeld" onderscheiden van "twee eerlijke voorvallen met
+ * toevallig dezelfde vorm". Wie dit wil uitsluiten, voegt zelf een nonce/tijd toe aan
+ * gebonden_velden (zelfde oplossing als bij HERHAALD hieronder).
  */
 export function controleerUitvoeringBijBeslissing(beslissing_id, log, getuigeDid) {
   if (typeof beslissing_id !== 'string' || !beslissing_id) {
     throw new Error('beslissing_id is verplicht')
+  }
+  // Zelfde eis als uitvoerder_id bij maakBeslissingEntry: niet meegeven is geldig (oud gedrag),
+  // wél meegeven met een lege/niet-tekst-waarde is een aanroeper-fout, geen stille terugval.
+  if (getuigeDid !== undefined && (typeof getuigeDid !== 'string' || !getuigeDid)) {
+    throw new Error('getuigeDid is gezet maar is geen niet-lege tekst')
   }
   // keten() is de ENIGE plek die van log.entries zelf leest; alles hieronder werkt op
   // de momentopnamen die hij teruggeeft (zie de uitleg bij keten() hierboven).

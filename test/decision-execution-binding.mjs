@@ -423,6 +423,12 @@ console.log('geplante fouten: elk moet de JUISTE, eigen uitkomst geven, niet zom
   const logZonderAnchor = { entries }
   const rZonderAnchor = controleerUitvoeringBijBeslissing('b-20', logZonderAnchor, getuige.did)
   t('20e. met getuigeDid maar zonder anchor: blijft onverifieerbaar_geen_getuige (aanwezigheid gaat voor de handtekening-check)', rZonderAnchor.uitkomst === UITKOMST.ONVERIFIEERBAAR_GEEN_GETUIGE, rZonderAnchor.uitkomst)
+
+  // 20f. een lege/ongeldige getuigeDid is een aanroeper-FOUT, geen stilzwijgende terugval op
+  //      "niet meegegeven" -- anders zou een eigen bug (een lege string per ongeluk) onopgemerkt
+  //      op de zwakkere, presence-only toets uitkomen in plaats van een fout te geven.
+  t('20f. een lege-tekst getuigeDid wordt geweigerd, niet stilzwijgend als "niet meegegeven" gelezen', gooit(() => controleerUitvoeringBijBeslissing('b-20', logEcht, '')))
+  t('20g. een getuigeDid die geen tekst is (getal) wordt ook geweigerd', gooit(() => controleerUitvoeringBijBeslissing('b-20', logEcht, 123)))
 }
 
 console.log('bouwstenen zelf')
