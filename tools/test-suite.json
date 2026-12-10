@@ -30,6 +30,7 @@
     "test/jcs-bytevectors-gemeten.mjs",
     "test/attempt-identity-bevroren.mjs",
     "test/attempt-identity-extra.mjs",
+    "test/attempt-identity-parse-boundary.mjs",
     "test/attempt-identity-suite-check.mjs",
     "test/suite-integriteit.mjs",
     "test/x402-client-checklist.mjs",
