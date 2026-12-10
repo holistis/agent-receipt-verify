@@ -29,6 +29,7 @@
     "attempt-identity": "node src/attempt-identity.mjs",
     "interop": "node interop/run-interop.mjs --expect=22",
     "interop-extra": "node interop/run-interop.mjs --vectors=vectors/attempt-identity-extra --copies=none --expect=8",
+    "interop-parse-boundary": "node interop/run-interop.mjs --vectors=vectors/attempt-identity-parse-boundary --copies=none --expect=4",
     "naar-zes-namen-test": "node test/naar-zes-namen.mjs",
     "client-checklist": "node src/x402-client-checklist.mjs",
     "mutatie-live-paid-call": "node test/mutatie-live-paid-call.mjs",

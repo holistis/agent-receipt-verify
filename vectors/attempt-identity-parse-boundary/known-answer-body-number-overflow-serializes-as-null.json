@@ -1,0 +1,36 @@
+{
+  "schema_version": "3.0.0",
+  "verifies": "attempt-identity",
+  "requires_chain_read": false,
+  "provenance": [
+    "x402 specification v2 section 5.5, Settlement and Refusal Identity Invariant, as proposed in x402-foundation/x402 pull request 3776, the same text as the 22 frozen files in vectors/attempt-identity",
+    "the gap was named by zambodotdev in x402-foundation/wg-identity#61 on 2026-12-09, see known-answer-body-lone-surrogate-escaped-safely.json for the full note",
+    "added on 2026-12-10 by github.com/holistis; these files are not part of the 22 frozen files or the 8 extra files and change none of them; nobody outside this project has checked these values yet"
+  ],
+  "id": "attempt-identity-parse-boundary-known-answer-body-number-overflow-serializes-as-null",
+  "clause": "canonical-members",
+  "encodes": "A JSON number too large to fit in a double (1e999) parses to the JavaScript value Infinity, and JSON.stringify writes Infinity (and -Infinity, and NaN) as the literal null, since JSON itself has no token for a non-finite number. The canonical body therefore hashes as {\"n\":null}, not as the original numeral and not as a refusal. The expected value was computed by two separately written implementations that agree: this repository's own canonicalizer (src/canonical-request.mjs) and interop/python/verify_known_answers.py (Python standard library only). The Python checker's number formatter called int(x) unconditionally and raised OverflowError on Infinity until fixed on 2026-12-10, in the same change that added this vector.",
+  "description": "A known answer for a canonical member.",
+  "input": {
+    "known_answers": [
+      {
+        "raw": {
+          "method": "POST",
+          "path": "/p",
+          "contentType": "application/json",
+          "bodyBase64": "eyJuIjoxZTk5OX0="
+        },
+        "observed": {
+          "body_sha256": "5b4da02351c1c20974b216a5e3a4edb59ac51cbda6be3e9d82952b4f5beea463"
+        }
+      }
+    ]
+  },
+  "expected": {
+    "outcome": "PASS"
+  },
+  "limits": [
+    "This pins one overflowing number. It says nothing about -1e999 or a number written as a different non-finite form; both collapse to the same Infinity/-Infinity/NaN-to-null rule but are not separately pinned here.",
+    "The npm canonicalize package (used elsewhere in this repository to cross-check RFC 8785 output) throws on this exact input instead of writing null. RFC 8785 itself assumes I-JSON input, which requires finite numbers, so neither behavior is a spec violation; this vector documents what this repository's own body canonicalizer (src/canonical-request.mjs, jcs()) actually does, which differs from that library on this one input. A caller that wants a real amount field to fail loudly on an out-of-range value must check for this collapse itself; this canonicalizer does not refuse it."
+  ]
+}

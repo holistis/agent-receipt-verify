@@ -1,0 +1,37 @@
+{
+  "schema_version": "3.0.0",
+  "verifies": "attempt-identity",
+  "requires_chain_read": false,
+  "provenance": [
+    "x402 specification v2 section 5.5, Settlement and Refusal Identity Invariant, as proposed in x402-foundation/x402 pull request 3776, the same text as the 22 frozen files in vectors/attempt-identity",
+    "the gap was named by zambodotdev in x402-foundation/wg-identity#61 on 2026-12-09: our known-answer vectors carry already-parsed objects, so a duplicate-key or lone-surrogate collision in the raw wire bytes already resolved before reaching the canonicalizer; a corpus that wants to cover the parse boundary needs a second file kind, raw text in, expected byte-level hash out",
+    "the three non-refused categories named in corpora/jcs-byte-vectors/cases.json (probityai/agent-evidence-vectors), see the Limits section of vectors/attempt-identity/README.md, are duplicate member names (already a known-answer pair there), lone surrogates and numbers outside the safe range; this directory covers lone surrogates and number overflow (Infinity). The third, integers past 2^53 that are not exactly representable in a double, is DELIBERATELY not a known-answer pair here: see vectors/attempt-identity-parse-boundary/README.md for the cross-language gap that finding surfaced in interop/python/verify_known_answers.py, flagged rather than fixed under time pressure.",
+    "added on 2026-12-10 by github.com/holistis; these files are not part of the 22 frozen files or the 8 extra files and change none of them; nobody outside this project has checked these values yet"
+  ],
+  "id": "attempt-identity-parse-boundary-known-answer-body-lone-surrogate-escaped-safely",
+  "clause": "canonical-members",
+  "encodes": "A JSON string value containing a lone (unpaired) UTF-16 surrogate parses to a one-character string, then JSON.stringify (well-formed since the lone-surrogate-escaping change to the spec, which RFC 8785 Section 3.2.2.3 requires as the \"Note 2\" enhancement to ECMA-262's Quote operation) re-escapes it as the six-character sequence \\ud800 in the canonical text, rather than refusing or emitting ill-formed UTF-8 bytes. JSON.parse of that canonical text returns the same one-character string back, so nothing is lost: it is a safe, round-tripping representation, not a refusal. The expected value was computed by two separately written implementations that agree: this repository's own canonicalizer (src/canonical-request.mjs) and interop/python/verify_known_answers.py (Python standard library only). The Python checker did not implement the Note 2 escaping and crashed with UnicodeEncodeError on this exact input until fixed on 2026-12-10, in the same change that added this vector.",
+  "description": "A known answer for a canonical member.",
+  "input": {
+    "known_answers": [
+      {
+        "raw": {
+          "method": "POST",
+          "path": "/p",
+          "contentType": "application/json",
+          "bodyBase64": "eyJ6IjoiXHVkODAwIiwiYSI6MX0="
+        },
+        "observed": {
+          "body_sha256": "01337f13bd69f8c26bf84fda2cf7e011651c5dcc84b49f2457aa2c7a95a6e083"
+        }
+      }
+    ]
+  },
+  "expected": {
+    "outcome": "PASS"
+  },
+  "limits": [
+    "This pins one canonical value for one lone-surrogate string. It says nothing about a string with more than one lone surrogate, or a low surrogate appearing without a preceding high surrogate.",
+    "The npm canonicalize package (used elsewhere in this repository to cross-check RFC 8785 output) throws on this exact input instead of escaping it. RFC 8785 itself assumes I-JSON input, which excludes lone surrogates, so neither behavior is a spec violation; this vector documents what this repository's own body canonicalizer (src/canonical-request.mjs, jcs()) actually does, which differs from that library on this one input."
+  ]
+}

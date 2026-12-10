@@ -1,0 +1,36 @@
+{
+  "schema_version": "3.0.0",
+  "verifies": "attempt-identity",
+  "requires_chain_read": false,
+  "provenance": [
+    "x402 specification v2 section 5.5, Settlement and Refusal Identity Invariant, as proposed in x402-foundation/x402 pull request 3776, the same text as the 22 frozen files in vectors/attempt-identity",
+    "the gap was named by zambodotdev in x402-foundation/wg-identity#61 on 2026-12-09, see known-answer-body-lone-surrogate-escaped-safely.json for the full note",
+    "added on 2026-12-10 by github.com/holistis; these files are not part of the 22 frozen files or the 8 extra files and change none of them; nobody outside this project has checked these values yet"
+  ],
+  "id": "attempt-identity-parse-boundary-known-answer-body-number-overflow-serializes-as-null-wrong",
+  "clause": "canonical-members",
+  "encodes": "The body was hashed as its transmitted bytes, keeping the literal numeral 1e999 instead of collapsing it to null.",
+  "description": "An implementation that gives a different value than the text prescribes.",
+  "input": {
+    "known_answers": [
+      {
+        "raw": {
+          "method": "POST",
+          "path": "/p",
+          "contentType": "application/json",
+          "bodyBase64": "eyJuIjoxZTk5OX0="
+        },
+        "observed": {
+          "body_sha256": "3ae1df44efef0dff51d67de9b2c38dce6902066bf3603ddf3523b0f286f278fe"
+        }
+      }
+    ]
+  },
+  "expected": {
+    "outcome": "FAIL",
+    "reason_code": "CANONICAL_MEMBER_MISMATCH"
+  },
+  "limits": [
+    "This shows one wrong value. Other wrong values are rejected the same way."
+  ]
+}

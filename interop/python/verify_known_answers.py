@@ -30,6 +30,7 @@ import base64
 import gzip
 import hashlib
 import json
+import math
 import sys
 import zlib
 from pathlib import Path
@@ -182,6 +183,14 @@ def jcs_serialize(value: Any) -> str:
 
 
 def _jcs_number(x: float) -> str:
+    # ECMAScript's Number::toString has no token for a non-finite value, and
+    # JSON.stringify(Infinity | -Infinity | NaN) is "null" (JSON itself has no
+    # such token either). int(x) below raises OverflowError on Infinity, which
+    # crashed this checker instead of reporting any value; found via an input
+    # that parses to Infinity (1e999) while adding vectors/attempt-identity-
+    # parse-boundary (2026-12-10).
+    if math.isinf(x) or math.isnan(x):
+        return "null"
     if x == 0:
         return "0"
     if x == int(x) and abs(x) < 1e21:
@@ -206,11 +215,20 @@ _ESCAPES = {
 
 
 def _jcs_string(s: str) -> str:
+    # RFC 8785 Section 3.2.2.3 requires the "Note 2" enhancement to ECMA-262's
+    # Quote operation: a lone (unpaired) UTF-16 surrogate is escaped as \uXXXX
+    # rather than left as a raw code unit, so the output stays well-formed
+    # UTF-16/UTF-8 and round-trips through JSON.parse to the same string.
+    # Without this, a lone surrogate reached hashlib's strict UTF-8 encode and
+    # crashed this checker; found via "\ud800" while adding vectors/attempt-
+    # identity-parse-boundary (2026-12-10). JS's JSON.stringify does this by
+    # default (the "well-formed JSON.stringify" behavior), this hand-written
+    # serializer did not.
     out = ['"']
     for ch in s:
         if ch in _ESCAPES:
             out.append(_ESCAPES[ch])
-        elif ord(ch) < 0x20:
+        elif ord(ch) < 0x20 or 0xD800 <= ord(ch) <= 0xDFFF:
             out.append("\\u%04x" % ord(ch))
         else:
             out.append(ch)
