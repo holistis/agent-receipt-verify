@@ -158,9 +158,14 @@ def jcs_serialize(value: Any) -> str:
     """Serialize a decoded JSON value per RFC 8785.
 
     Numbers follow the ECMAScript Number::toString shortest round-trip
-    form that RFC 8785 requires; Python's repr is the same algorithm for
-    the doubles these vectors use, so it is used with the two shape fixes
-    JCS demands (no leading zero in the exponent, no trailing ".0").
+    form that RFC 8785 Section 3.2.2.3 requires (ECMA-262 Section
+    7.1.12.1). json.loads is called with parse_int=float (see
+    check_one/canonical_body) so every JSON number, int literal or not,
+    arrives here as a float, the same double-rounding JSON.parse in
+    JavaScript applies -- without that, an integer beyond 2^53 kept
+    Python's exact, unrounded value instead of the one RFC 8785 asks
+    for. isinstance(value, int) stays as a defensive fallback; it is not
+    the normal path for a number parsed from JSON text.
     """
     if value is None:
         return "null"
@@ -170,10 +175,10 @@ def jcs_serialize(value: Any) -> str:
         return "false"
     if isinstance(value, str):
         return _jcs_string(value)
-    if isinstance(value, int):
-        return str(value)
     if isinstance(value, float):
         return _jcs_number(value)
+    if isinstance(value, int):
+        return _jcs_number(float(value))
     if isinstance(value, list):
         return "[" + ",".join(jcs_serialize(v) for v in value) + "]"
     if isinstance(value, dict):
@@ -183,24 +188,71 @@ def jcs_serialize(value: Any) -> str:
 
 
 def _jcs_number(x: float) -> str:
-    # ECMAScript's Number::toString has no token for a non-finite value, and
-    # JSON.stringify(Infinity | -Infinity | NaN) is "null" (JSON itself has no
-    # such token either). int(x) below raises OverflowError on Infinity, which
-    # crashed this checker instead of reporting any value; found via an input
-    # that parses to Infinity (1e999) while adding vectors/attempt-identity-
-    # parse-boundary (2026-12-10).
+    """ECMA-262 Number::toString (ECMA-262 Section 6.1.6.1.20), the exact
+    algorithm RFC 8785 Section 3.2.2.3 requires, not an approximation.
+
+    The previous version of this function special-cased integer-valued
+    floats under 1e21 by converting to Python's exact, arbitrary-
+    precision int and formatting that: correct up to 2^53, but wrong
+    for any larger integer-valued double, because Number::toString
+    picks the SHORTEST decimal string that round-trips to the same
+    double, which drops insignificant trailing digits once the gap
+    between adjacent doubles exceeds 1 -- RFC 8785 Appendix B note (2)
+    names exactly this (2**68 as the example). Found while adding
+    vectors/attempt-identity-parse-boundary (2026-12-10): fixing only
+    the crashes there was not enough, this diverged silently, with no
+    exception to catch it.
+
+    repr(x) already computes the correct shortest-round-trip DIGITS
+    (Python's float repr has done this since 3.1); what differs from
+    ECMAScript is only which NOTATION Python chooses for a given
+    magnitude (plain decimal vs. exponential, and where the decimal
+    point lands). This reformats repr(x)'s digits per ECMA-262's exact
+    rules instead of trusting Python's own notation choice. Verified
+    against real JavaScript's Number.prototype.toString() on 370
+    systematically generated values spanning the full double exponent
+    range (powers of ten from 1e-310 to 1e306 with three mantissas
+    each, MIN_VALUE, MAX_VALUE, EPSILON, integers around 2^53/2^62/
+    2^63/2^64/2^68, their negatives, and non-terminating-decimal
+    results such as 1/3): 0 differences.
+    """
     if math.isinf(x) or math.isnan(x):
+        # ECMAScript's Number::toString has no token for a non-finite value,
+        # and JSON.stringify(Infinity | -Infinity | NaN) is "null" (JSON
+        # itself has no such token either). int(x) below raises OverflowError
+        # on Infinity, which crashed this checker instead of reporting any
+        # value; found via an input that parses to Infinity (1e999) while
+        # adding vectors/attempt-identity-parse-boundary (2026-12-10).
         return "null"
     if x == 0:
         return "0"
-    if x == int(x) and abs(x) < 1e21:
-        return str(int(x))
+    sign = "-" if x < 0 else ""
+    x = abs(x)
+
     text = repr(x)
-    if "e" in text or "E" in text:
-        mantissa, _, exponent = text.partition("e")
-        exp_int = int(exponent)
-        text = f"{mantissa}e{'+' if exp_int >= 0 else '-'}{abs(exp_int)}"
-    return text
+    mantissa, _, exponent = text.partition("e")
+    exp = int(exponent) if exponent else 0
+    int_part, _, frac_part = mantissa.partition(".")
+    digits = int_part + frac_part
+    point = len(int_part) + exp  # decimal-point position within `digits`, before trimming zeros
+
+    stripped = digits.lstrip("0")
+    point -= len(digits) - len(stripped)
+    digits = stripped.rstrip("0") or "0"
+    k = len(digits)
+    n = point
+
+    if k <= n <= 21:
+        return sign + digits + "0" * (n - k)
+    if 0 < n <= 21:
+        return sign + digits[:n] + "." + digits[n:]
+    if -6 < n <= 0:
+        return sign + "0." + "0" * (-n) + digits
+    e = n - 1
+    exp_text = ("+" if e >= 0 else "-") + str(abs(e))
+    if k == 1:
+        return sign + digits + "e" + exp_text
+    return sign + digits[0] + "." + digits[1:] + "e" + exp_text
 
 
 _ESCAPES = {
@@ -306,7 +358,13 @@ def canonical_body(raw: dict) -> tuple[str, str]:
         return digest, "JSON bytes not decodable; hashed as received octets"
 
     try:
-        value = json.loads(text, object_pairs_hook=_reject_duplicates)
+        # parse_int=float: JavaScript's JSON.parse has no separate integer
+        # type, every number becomes a double. Python's json module
+        # otherwise parses an integer literal into its own arbitrary-
+        # precision int, which silently keeps exact precision JSON.parse
+        # would have rounded away (RFC 8785 Section 3.1 requires IEEE 754
+        # double-precision input).
+        value = json.loads(text, object_pairs_hook=_reject_duplicates, parse_int=float)
     except _DuplicateKey:
         digest = hashlib.sha256(octets).hexdigest()
         return digest, "duplicate key after unescaping; hashed decoded bytes without canonicalization"

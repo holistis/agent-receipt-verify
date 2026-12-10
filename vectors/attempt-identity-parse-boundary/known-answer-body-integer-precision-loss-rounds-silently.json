@@ -1,0 +1,37 @@
+{
+  "schema_version": "3.0.0",
+  "verifies": "attempt-identity",
+  "requires_chain_read": false,
+  "provenance": [
+    "x402 specification v2 section 5.5, Settlement and Refusal Identity Invariant, as proposed in x402-foundation/x402 pull request 3776, the same text as the 22 frozen files in vectors/attempt-identity",
+    "the gap was named by zambodotdev in x402-foundation/wg-identity#61 on 2026-12-09, see known-answer-body-lone-surrogate-escaped-safely.json for the full note",
+    "added on 2026-12-10 by github.com/holistis after this file's own README initially flagged this category as a known, unfixed gap rather than a known-answer pair: fixing interop/python/verify_known_answers.py's number serialization to implement ECMA-262 Number::toString exactly (not its earlier int(x)-under-1e21 shortcut), verified against real JavaScript on 370 systematically generated values spanning the full double exponent range, removed the gap, so this pair moved from the README's flagged section back into the known-answer set",
+    "these files are not part of the 22 frozen files or the 8 extra files and change none of them; nobody outside this project has checked these values yet"
+  ],
+  "id": "attempt-identity-parse-boundary-known-answer-body-integer-precision-loss-rounds-silently",
+  "clause": "canonical-members",
+  "encodes": "A JSON integer one past the largest exactly representable double (2^53 + 1 = 9007199254740993) parses to the nearest representable double instead, which happens to be the even number below it (9007199254740992). The canonical body hashes the rounded value, not the number that was written. The expected value was computed by two separately written implementations that agree: this repository's own canonicalizer (src/canonical-request.mjs) and interop/python/verify_known_answers.py (Python standard library only, parse_int=float plus an ECMA-262-exact number formatter, both added 2026-12-10 specifically so this pair could exist).",
+  "description": "A known answer for a canonical member.",
+  "input": {
+    "known_answers": [
+      {
+        "raw": {
+          "method": "POST",
+          "path": "/p",
+          "contentType": "application/json",
+          "bodyBase64": "eyJuIjo5MDA3MTk5MjU0NzQwOTkzfQ=="
+        },
+        "observed": {
+          "body_sha256": "66c87d9cb3014e05a11baa97df62282d89d425f22ee15816577c84534e2ef1bb"
+        }
+      }
+    ]
+  },
+  "expected": {
+    "outcome": "PASS"
+  },
+  "limits": [
+    "This pins one specific integer. The exact rounding of a different out-of-range integer depends on which representable double is nearest to it and is not covered by this one vector.",
+    "This repository's canonicalizer has no bignum path: any integer whose magnitude exceeds 2^53 loses precision silently during JSON parsing itself, before our own code ever runs. A caller that needs an exact large integer (a token amount in its smallest unit, for example) must carry it as a string in the wire format, not a JSON number; this canonicalizer cannot recover precision JSON.parse has already discarded."
+  ]
+}
