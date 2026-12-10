@@ -8,7 +8,8 @@
 // ontwerp in plaats van naar AP2: zelf-waarneming (de AlgoVoi/TrailRecord-zwakte),
 // terugdatering, herhaling, en kettingbreuk.
 
-import { berekenEntryHash, ketenKlopt, maakBeslissingEntry, maakUitvoeringEntry, controleerUitvoeringBijBeslissing, UITKOMST } from '../src/decision-execution-binding.mjs'
+import { berekenEntryHash, ketenKlopt, maakBeslissingEntry, maakUitvoeringEntry, controleerUitvoeringBijBeslissing, kettingHoofdHash, verifieerAnchorBijKettingHoofd, UITKOMST } from '../src/decision-execution-binding.mjs'
+import { generateKeyPairSync, sign as edSign } from 'node:crypto'
 
 let goed = 0, fout = 0
 const t = (naam, ok, extra = '') => {
@@ -18,6 +19,28 @@ const t = (naam, ok, extra = '') => {
 const gooit = (f) => { try { f(); return false } catch { return true } }
 
 const GEBONDEN = { payTo: '0xabc', asset: 'USDC', amount: '100', scheme: 'exact' }
+
+// Een echte Ed25519-sleutel + did:key-string, alleen voor deze test: de bron bevat enkel
+// didNaarSleutel() (decoderen van een bestaand did:key), geen encoder, want de echte
+// verifieerder construeert nooit zelf een did:key. B58-encode hier is dus bewust TESTCODE,
+// niet iets dat ook in src/ hoort.
+const B58_ALFABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+function base58encode(buf) {
+  let getal = 0n
+  for (const b of buf) getal = getal * 256n + BigInt(b)
+  let uit = ''
+  while (getal > 0n) { uit = B58_ALFABET[Number(getal % 58n)] + uit; getal /= 58n }
+  for (const b of buf) { if (b === 0) uit = '1' + uit; else break }
+  return uit || '1'
+}
+function maakGetuige() {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+  const der = publicKey.export({ type: 'spki', format: 'der' })
+  const rauweSleutel = der.subarray(der.length - 32)
+  const did = 'did:key:z' + base58encode(Buffer.concat([Buffer.from([0xed, 0x01]), rauweSleutel]))
+  const teken = (tekst) => edSign(null, Buffer.from(tekst, 'utf8'), privateKey).toString('base64')
+  return { did, teken }
+}
 
 function ketting(entries) {
   const metHash = []
@@ -339,6 +362,104 @@ console.log('geplante fouten: elk moet de JUISTE, eigen uitkomst geven, niet zom
   const log = { entries: ketting([metLang, zelfrapportageLang]), anchor: { signed_time_promise: 'sha256:x' } }
   const r = controleerUitvoeringBijBeslissing('b-18', log)
   t('18b. een uitvoerder die zichzelf waarneemt wordt ook bij een extreem lange identiteit-string nog afgewezen', r.uitkomst === UITKOMST.NIET_ONAFHANKELIJK_WAARGENOMEN, r.uitkomst)
+}
+{
+  // 19. GEVONDEN DOOR LOUCK/DVIR/STULMAN (A-VIP-auteurs, e-mail 10 dec 2026): zonder een
+  //     ECHTE handtekening op de anchor kan wie de hele log schrijft hem gewoon herschrijven
+  //     met een verzonnen getuige en opnieuw berekenen -- intern consistent, maar nergens
+  //     onafhankelijk bevestigd. verifieerAnchorBijKettingHoofd() dicht dit: een geldige
+  //     Ed25519-handtekening over de ACTUELE kettinghoofd-hash, niet alleen een aanwezig veld.
+  const getuige = maakGetuige()
+  const beslissing = maakBeslissingEntry({ beslissing_id: 'b-19', gebonden_velden: GEBONDEN, beslisser_id: 'mens-alice' })
+  const uitvoering = maakUitvoeringEntry({ beslissing_id: 'b-19', waargenomen_velden: GEBONDEN, waarnemer_id: 'waarnemer-charlie' })
+  const entries = ketting([beslissing, uitvoering])
+  const hoofdHash = kettingHoofdHash({ entries })
+  const logEcht = { entries, anchor: { signed_time_promise: getuige.teken(hoofdHash) } }
+  t('19a. een echte Ed25519-handtekening over de actuele kettinghoofd-hash verifieert', verifieerAnchorBijKettingHoofd(logEcht, getuige.did) === true)
+
+  // 19b. DE AANVAL ZELF: de ketting herschrijven (een extra, legitiem uitziende entry erbij)
+  //      NA het tekenen. De oude handtekening blijft syntactisch aanwezig, maar dekt niet meer
+  //      de nieuwe kettinghoofd-hash -- precies het scenario dat Louck beschrijft.
+  const extraBeslissing = maakBeslissingEntry({ beslissing_id: 'b-19-extra', gebonden_velden: GEBONDEN, beslisser_id: 'mens-alice' })
+  const herschreven = ketting([beslissing, uitvoering, extraBeslissing])
+  const logHerschreven = { entries: herschreven, anchor: { signed_time_promise: getuige.teken(hoofdHash) } }
+  t('19b. de oude handtekening (over de oude hoofd-hash) klopt niet meer nadat de ketting is herschreven', verifieerAnchorBijKettingHoofd(logHerschreven, getuige.did) === false)
+
+  t('19c. een niet-ingevulde handtekening geeft false, geen gok', verifieerAnchorBijKettingHoofd({ entries, anchor: {} }, getuige.did) === false)
+  t('19d. een ontbrekende anchor geeft false, geen crash', verifieerAnchorBijKettingHoofd({ entries }, getuige.did) === false)
+  t('19e. een gebroken ketting geeft false, er is geen hoofd-hash om tegen te verifiëren', verifieerAnchorBijKettingHoofd({ entries: [{ ...entries[0], entry_hash: 'sha256:kapot' }, entries[1]], anchor: logEcht.anchor }, getuige.did) === false)
+
+  const anderGetuige = maakGetuige()
+  t('19f. een geldige handtekening van de VERKEERDE getuige (ander sleutelpaar) klopt niet', verifieerAnchorBijKettingHoofd(logEcht, anderGetuige.did) === false)
+}
+
+{
+  // 20. INTEGRATIE (10 dec 2026): controleerUitvoeringBijBeslissing() zelf kan nu, via het
+  //     optionele derde argument getuigeDid, ook de ECHTE anchor-handtekening verifiëren --
+  //     niet alleen de aanwezigheid van het veld, naar dezelfde aanval als bij 19. Zonder
+  //     dat argument blijft het oude, achterwaarts-compatibele gedrag ongewijzigd.
+  const getuige = maakGetuige()
+  const beslissing = maakBeslissingEntry({ beslissing_id: 'b-20', gebonden_velden: GEBONDEN, beslisser_id: 'mens-alice' })
+  const uitvoering = maakUitvoeringEntry({ beslissing_id: 'b-20', waargenomen_velden: GEBONDEN, waarnemer_id: 'waarnemer-charlie' })
+  const entries = ketting([beslissing, uitvoering])
+  const hoofdHash = kettingHoofdHash({ entries })
+  const logEcht = { entries, anchor: { signed_time_promise: getuige.teken(hoofdHash) } }
+
+  const rGeen = controleerUitvoeringBijBeslissing('b-20', logEcht)
+  t('20a. zonder getuigeDid: oud gedrag, alleen aanwezigheid gecontroleerd', rGeen.uitkomst === UITKOMST.OVEREENKOMT_EN_ONAFHANKELIJK_BEVESTIGD && rGeen.anchor_handtekening_gecontroleerd === false, JSON.stringify(rGeen))
+
+  const rMetEcht = controleerUitvoeringBijBeslissing('b-20', logEcht, getuige.did)
+  t('20b. met getuigeDid en een echte handtekening: bevestigd, EN gemarkeerd als echt gecontroleerd', rMetEcht.uitkomst === UITKOMST.OVEREENKOMT_EN_ONAFHANKELIJK_BEVESTIGD && rMetEcht.anchor_handtekening_gecontroleerd === true, JSON.stringify(rMetEcht))
+
+  const extraBeslissing = maakBeslissingEntry({ beslissing_id: 'b-20-extra', gebonden_velden: GEBONDEN, beslisser_id: 'mens-alice' })
+  const herschreven = { entries: ketting([beslissing, uitvoering, extraBeslissing]), anchor: logEcht.anchor }
+  const rHerschreven = controleerUitvoeringBijBeslissing('b-20', herschreven, getuige.did)
+  t('20c. met getuigeDid: een herschreven ketting (oude handtekening hoort niet meer bij de nieuwe hoofd-hash) wordt afgewezen, niet stilzwijgend bevestigd', rHerschreven.uitkomst === UITKOMST.ANCHOR_HANDTEKENING_ONGELDIG, rHerschreven.uitkomst)
+
+  const anderGetuige = maakGetuige()
+  const rVerkeerdeGetuige = controleerUitvoeringBijBeslissing('b-20', logEcht, anderGetuige.did)
+  t('20d. met getuigeDid van de VERKEERDE getuige: afgewezen, ook al staat er een op zichzelf geldige handtekening', rVerkeerdeGetuige.uitkomst === UITKOMST.ANCHOR_HANDTEKENING_ONGELDIG, rVerkeerdeGetuige.uitkomst)
+
+  const logZonderAnchor = { entries }
+  const rZonderAnchor = controleerUitvoeringBijBeslissing('b-20', logZonderAnchor, getuige.did)
+  t('20e. met getuigeDid maar zonder anchor: blijft onverifieerbaar_geen_getuige (aanwezigheid gaat voor de handtekening-check)', rZonderAnchor.uitkomst === UITKOMST.ONVERIFIEERBAAR_GEEN_GETUIGE, rZonderAnchor.uitkomst)
+
+  // 20f. een lege/ongeldige getuigeDid is een aanroeper-FOUT, geen stilzwijgende terugval op
+  //      "niet meegegeven" -- anders zou een eigen bug (een lege string per ongeluk) onopgemerkt
+  //      op de zwakkere, presence-only toets uitkomen in plaats van een fout te geven.
+  t('20f. een lege-tekst getuigeDid wordt geweigerd, niet stilzwijgend als "niet meegegeven" gelezen', gooit(() => controleerUitvoeringBijBeslissing('b-20', logEcht, '')))
+  t('20g. een getuigeDid die geen tekst is (getal) wordt ook geweigerd', gooit(() => controleerUitvoeringBijBeslissing('b-20', logEcht, 123)))
+}
+
+{
+  // 21. GEVONDEN DOOR EEN EXTERNE TEGENLEZING, zelf bevestigd met een losstaand bewijsscript
+  //     vóór de reparatie (10 dec 2026): controleerUitvoeringBijBeslissing deed zijn eigen
+  //     keten(log)-lezing, en riep DAARNA verifieerAnchorBijKettingHoofd(log, getuigeDid) aan,
+  //     die ZELF nog eens, onafhankelijk, log.entries en log.anchor las -- een TWEEDE lezing
+  //     van exact de velden die de eerste lezing al vastlegde. Een log.entries-getter die bij
+  //     de tweede lezing een ANDERE, zelf kloppende ketting teruggeeft (zelfde dreigingsmodel
+  //     als test 15, nu op het niveau van de hele entries-array) liet de identiteits-/
+  //     inhoudscontroles op ketting A draaien en de handtekening-controle op ketting B.
+  const getuige = maakGetuige()
+  const beslissing = maakBeslissingEntry({ beslissing_id: 'b-21', gebonden_velden: GEBONDEN, beslisser_id: 'mens-alice' })
+  const uitvoering = maakUitvoeringEntry({ beslissing_id: 'b-21', waargenomen_velden: GEBONDEN, waarnemer_id: 'waarnemer-charlie' })
+  const ketenA = ketting([beslissing, uitvoering])
+
+  const extraBeslissing = maakBeslissingEntry({ beslissing_id: 'b-21-extra', gebonden_velden: GEBONDEN, beslisser_id: 'mens-alice' })
+  const ketenB = ketting([beslissing, uitvoering, extraBeslissing])
+  const hoofdHashB = kettingHoofdHash({ entries: ketenB })
+  // Getekend over ketenB se hoofd-hash, NOOIT over ketenA -- A is de ketting die de rest van
+  // de toets gebruikt, dus een "bevestigd" hier zou een handtekening over een ANDERE ketting
+  // laten meetellen als bewijs voor deze.
+  const anchor = { signed_time_promise: getuige.teken(hoofdHashB) }
+
+  let lezingen = 0
+  const log = { anchor }
+  Object.defineProperty(log, 'entries', { enumerable: true, get() { lezingen += 1; return lezingen === 1 ? ketenA : ketenB } })
+
+  const r = controleerUitvoeringBijBeslissing('b-21', log, getuige.did)
+  t('21. de handtekening-check gebruikt dezelfde momentopname als de rest van de toets, nooit een tweede, latere lezing van log.entries', r.uitkomst === UITKOMST.ANCHOR_HANDTEKENING_ONGELDIG, JSON.stringify(r) + ' (lezingen=' + lezingen + ')')
+  t('21b. log.entries wordt hierbij precies ÉÉN keer gelezen, niet twee keer', lezingen === 1, 'lezingen=' + lezingen)
 }
 
 console.log('bouwstenen zelf')

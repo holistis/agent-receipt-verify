@@ -16,8 +16,6 @@
   "unused-export|src/acceptance-binding.mjs|leesKetenanker": 0,
   "unused-export|src/conformance-suite.mjs|draaiKind": 0,
   "unused-export|src/eip3009-autorisatie.mjs|TRANSFER_TYPES": 0,
-  "unused-export|src/inam-countersigned.mjs|didNaarSleutel": 0,
-  "unused-export|src/inam-countersigned.mjs|ed25519Klopt": 0,
   "unused-export|src/mcp-server.mjs|maakVerwerker": 0,
   "unused-export|src/settle-before-serve/decide.mjs|parseHeader": 0,
   "unused-export|src/settle-before-serve/decide.mjs|TX_HASH": 0,
