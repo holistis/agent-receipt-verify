@@ -86,6 +86,7 @@ export const UITKOMST = Object.freeze({
   NIET_GEVONDEN: 'niet_gevonden',
   KETEN_GEBROKEN: 'keten_gebroken',
   ONVERIFIEERBAAR_GEEN_GETUIGE: 'onverifieerbaar_geen_getuige',
+  ANCHOR_HANDTEKENING_ONGELDIG: 'anchor_handtekening_ongeldig',
 })
 
 function sha256hex(tekst) {
@@ -225,10 +226,11 @@ export function kettingHoofdHash(log) {
  * oude handtekening klopt niet meer bij de nieuwe hoofd-hash: precies de aanval die Louck
  * beschrijft, nu afgevangen.
  *
- * Optioneel en apart van controleerUitvoeringBijBeslissing(), naar dezelfde scheiding als
- * elders in deze module (vastleggen/controleren apart, zie de bestandskop): een aanroeper die
- * deze sterkere garantie wil, roept dit expliciet aan, het blijft geen stilzwijgend onderdeel
- * van het bestaande, al geteste contract.
+ * Blijft als los, standalone export bruikbaar. SINDS 10 dec 2026 ook, OPT-IN, bereikbaar via
+ * het derde, optionele `getuigeDid`-argument van controleerUitvoeringBijBeslissing() zelf:
+ * geef je dat mee, dan voert die ÉÉN aanroep ook deze echte verificatie uit in plaats van
+ * alleen aanwezigheid te checken. Zonder dat argument: oud, zwakker gedrag, achterwaarts
+ * compatibel -- een ECHTE upgrade bij opt-in, geen los te vergeten tweede functie meer.
  *
  * Bindt NOG NIET de getuige se IDENTITEIT aan een rol (beslisser/uitvoerder/waarnemer moeten
  * daar niet mee samenvallen) -- dat blijft de VIJFDE EERLIJKE GRENS, hieronder nog steeds
@@ -310,10 +312,11 @@ export function maakUitvoeringEntry({ beslissing_id, waargenomen_velden, waarnem
  * ontbreekt die, dan geeft deze functie ONVERIFIEERBAAR_GEEN_GETUIGE, nooit een gok.
  *
  * Vier bewust NIET-gedichte grenzen, doorgenummerd op de twee in de bestandskop. DERDE:
- * de anchor-check hieronder bevestigt zelf alleen dat het veld AANWEZIG is, niet dat de
- * handtekening echt en geldig is -- wie die sterkere garantie wil, roept zelf ook
- * verifieerAnchorBijKettingHoofd() aan (apart, zie die functie: reeds een echte
- * Ed25519-verificatie, geen belofte meer op papier). VIJFDE, nog volledig open: zelfs een
+ * zonder het optionele derde argument `getuigeDid` (did:key) checkt de anchor-check hieronder
+ * alleen AANWEZIGHEID. Mét `getuigeDid` voert deze functie ZELF de echte Ed25519-verificatie
+ * uit (verifieerAnchorBijKettingHoofd()) en geeft ANCHOR_HANDTEKENING_ONGELDIG terug als die
+ * faalt -- opt-in, want zonder dit argument blijft het oude gedrag ongewijzigd. VIJFDE, nog
+ * volledig open: zelfs een
  * geldige handtekening bewijst nooit dat de getuige een ANDERE partij is dan
  * beslisser/uitvoerder/waarnemer -- `log.anchor` draagt geen rollenveld. VIERDE:
  * `uitvoerder_id` is een ONGEVERIFIEERDE, eenzijdige bewering van
@@ -328,7 +331,7 @@ export function maakUitvoeringEntry({ beslissing_id, waargenomen_velden, waarnem
  * permanent framen via een verzonnen buurbeslissing. Wie dit wil uitsluiten, voegt zelf
  * een nonce/tijd toe aan gebonden_velden (zelfde oplossing als bij HERHAALD hieronder).
  */
-export function controleerUitvoeringBijBeslissing(beslissing_id, log) {
+export function controleerUitvoeringBijBeslissing(beslissing_id, log, getuigeDid) {
   if (typeof beslissing_id !== 'string' || !beslissing_id) {
     throw new Error('beslissing_id is verplicht')
   }
@@ -373,9 +376,15 @@ export function controleerUitvoeringBijBeslissing(beslissing_id, log) {
   if (beslissingSnap.uitvoerder_id && uitvoeringSnap.actor_id === beslissingSnap.uitvoerder_id) {
     return { uitkomst: UITKOMST.NIET_ONAFHANKELIJK_WAARGENOMEN }
   }
-  // Alleen AANWEZIGHEID gecontroleerd -- DERDE/VIJFDE eerlijke grens, zie de JSDoc hierboven.
+  // Zonder getuigeDid alleen AANWEZIGHEID gecontroleerd -- DERDE/VIJFDE eerlijke grens, zie
+  // de JSDoc hierboven.
   if (!log.anchor?.signed_time_promise) {
     return { uitkomst: UITKOMST.ONVERIFIEERBAAR_GEEN_GETUIGE }
+  }
+  // Met getuigeDid: de ECHTE handtekening-verificatie, binnen deze ene aanroep, in plaats
+  // van een los te vergeten tweede aanroep (zie de JSDoc bij verifieerAnchorBijKettingHoofd).
+  if (getuigeDid && !verifieerAnchorBijKettingHoofd(log, getuigeDid)) {
+    return { uitkomst: UITKOMST.ANCHOR_HANDTEKENING_ONGELDIG }
   }
   if (uitvoeringSnap.hash !== beslissingSnap.hash) {
     return { uitkomst: UITKOMST.AFWIJKEND }
@@ -384,5 +393,7 @@ export function controleerUitvoeringBijBeslissing(beslissing_id, log) {
     uitkomst: UITKOMST.OVEREENKOMT_EN_ONAFHANKELIJK_BEVESTIGD,
     // VIERDE eerlijke grens: true alleen als DEZE beslissing een uitvoerder_id bond.
     derde_rol_gecontroleerd: Boolean(beslissingSnap.uitvoerder_id),
+    // DERDE eerlijke grens: true alleen als de AANROEPER getuigeDid meegaf EN hij klopte.
+    anchor_handtekening_gecontroleerd: Boolean(getuigeDid),
   }
 }

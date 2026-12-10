@@ -393,6 +393,38 @@ console.log('geplante fouten: elk moet de JUISTE, eigen uitkomst geven, niet zom
   t('19f. een geldige handtekening van de VERKEERDE getuige (ander sleutelpaar) klopt niet', verifieerAnchorBijKettingHoofd(logEcht, anderGetuige.did) === false)
 }
 
+{
+  // 20. INTEGRATIE (10 dec 2026): controleerUitvoeringBijBeslissing() zelf kan nu, via het
+  //     optionele derde argument getuigeDid, ook de ECHTE anchor-handtekening verifiëren --
+  //     niet alleen de aanwezigheid van het veld, naar dezelfde aanval als bij 19. Zonder
+  //     dat argument blijft het oude, achterwaarts-compatibele gedrag ongewijzigd.
+  const getuige = maakGetuige()
+  const beslissing = maakBeslissingEntry({ beslissing_id: 'b-20', gebonden_velden: GEBONDEN, beslisser_id: 'mens-alice' })
+  const uitvoering = maakUitvoeringEntry({ beslissing_id: 'b-20', waargenomen_velden: GEBONDEN, waarnemer_id: 'waarnemer-charlie' })
+  const entries = ketting([beslissing, uitvoering])
+  const hoofdHash = kettingHoofdHash({ entries })
+  const logEcht = { entries, anchor: { signed_time_promise: getuige.teken(hoofdHash) } }
+
+  const rGeen = controleerUitvoeringBijBeslissing('b-20', logEcht)
+  t('20a. zonder getuigeDid: oud gedrag, alleen aanwezigheid gecontroleerd', rGeen.uitkomst === UITKOMST.OVEREENKOMT_EN_ONAFHANKELIJK_BEVESTIGD && rGeen.anchor_handtekening_gecontroleerd === false, JSON.stringify(rGeen))
+
+  const rMetEcht = controleerUitvoeringBijBeslissing('b-20', logEcht, getuige.did)
+  t('20b. met getuigeDid en een echte handtekening: bevestigd, EN gemarkeerd als echt gecontroleerd', rMetEcht.uitkomst === UITKOMST.OVEREENKOMT_EN_ONAFHANKELIJK_BEVESTIGD && rMetEcht.anchor_handtekening_gecontroleerd === true, JSON.stringify(rMetEcht))
+
+  const extraBeslissing = maakBeslissingEntry({ beslissing_id: 'b-20-extra', gebonden_velden: GEBONDEN, beslisser_id: 'mens-alice' })
+  const herschreven = { entries: ketting([beslissing, uitvoering, extraBeslissing]), anchor: logEcht.anchor }
+  const rHerschreven = controleerUitvoeringBijBeslissing('b-20', herschreven, getuige.did)
+  t('20c. met getuigeDid: een herschreven ketting (oude handtekening hoort niet meer bij de nieuwe hoofd-hash) wordt afgewezen, niet stilzwijgend bevestigd', rHerschreven.uitkomst === UITKOMST.ANCHOR_HANDTEKENING_ONGELDIG, rHerschreven.uitkomst)
+
+  const anderGetuige = maakGetuige()
+  const rVerkeerdeGetuige = controleerUitvoeringBijBeslissing('b-20', logEcht, anderGetuige.did)
+  t('20d. met getuigeDid van de VERKEERDE getuige: afgewezen, ook al staat er een op zichzelf geldige handtekening', rVerkeerdeGetuige.uitkomst === UITKOMST.ANCHOR_HANDTEKENING_ONGELDIG, rVerkeerdeGetuige.uitkomst)
+
+  const logZonderAnchor = { entries }
+  const rZonderAnchor = controleerUitvoeringBijBeslissing('b-20', logZonderAnchor, getuige.did)
+  t('20e. met getuigeDid maar zonder anchor: blijft onverifieerbaar_geen_getuige (aanwezigheid gaat voor de handtekening-check)', rZonderAnchor.uitkomst === UITKOMST.ONVERIFIEERBAAR_GEEN_GETUIGE, rZonderAnchor.uitkomst)
+}
+
 console.log('bouwstenen zelf')
 {
   t('berekenEntryHash eist een geldig type', gooit(() => berekenEntryHash({ beslissing_id: 'x', hash: 'y' }, null)))
