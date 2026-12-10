@@ -69,7 +69,7 @@ console.log('positieve controle')
   const log = bouwLog()
   t('de ketting van een ongeschonden log klopt', ketenKlopt(log))
   const r = controleerUitvoeringBijBeslissing('b-1', log)
-  t('matchende, onafhankelijk waargenomen, getuigen-bevestigde uitvoering wordt bevestigd', r.uitkomst === UITKOMST.OVEREENKOMT_EN_ONAFHANKELIJK_BEVESTIGD, r.uitkomst)
+  t('matchende, onafhankelijk waargenomen uitvoering wordt bevestigd (zonder getuigeDid: anchor niet gecontroleerd, zie test 20b voor de sterke variant)', r.uitkomst === UITKOMST.OVEREENKOMT_MAAR_ANCHOR_NIET_GECONTROLEERD, r.uitkomst)
 }
 
 console.log('geplante fouten: elk moet de JUISTE, eigen uitkomst geven, niet zomaar "fout"')
@@ -175,7 +175,7 @@ console.log('geplante fouten: elk moet de JUISTE, eigen uitkomst geven, niet zom
   const echteWaarnemer = maakUitvoeringEntry({ beslissing_id: 'b-6', waargenomen_velden: GEBONDEN, waarnemer_id: 'waarnemer-charlie' })
   const log = { entries: ketting([beslissing, echteWaarnemer]), anchor: { signed_time_promise: 'sha256:x' } }
   const r = controleerUitvoeringBijBeslissing('b-6', log)
-  t('11b. een echte derde partij wordt nog steeds bevestigd wanneer een uitvoerder_id gebonden is', r.uitkomst === UITKOMST.OVEREENKOMT_EN_ONAFHANKELIJK_BEVESTIGD, r.uitkomst)
+  t('11b. een echte derde partij wordt nog steeds bevestigd wanneer een uitvoerder_id gebonden is', r.uitkomst === UITKOMST.OVEREENKOMT_MAAR_ANCHOR_NIET_GECONTROLEERD, r.uitkomst)
 }
 {
   // 11c. Zonder uitvoerder_id verandert er niets aan het oude gedrag: terugwaartse
@@ -185,7 +185,7 @@ console.log('geplante fouten: elk moet de JUISTE, eigen uitkomst geven, niet zom
   const uitvoering = maakUitvoeringEntry({ beslissing_id: 'b-7', waargenomen_velden: GEBONDEN, waarnemer_id: 'waarnemer-y' })
   const log = { entries: ketting([beslissing, uitvoering]), anchor: { signed_time_promise: 'sha256:x' } }
   const r = controleerUitvoeringBijBeslissing('b-7', log)
-  t('11d. zonder uitvoerder_id blijft het oude gedrag: een andere-dan-beslisser waarnemer wordt bevestigd', r.uitkomst === UITKOMST.OVEREENKOMT_EN_ONAFHANKELIJK_BEVESTIGD, r.uitkomst)
+  t('11d. zonder uitvoerder_id blijft het oude gedrag: een andere-dan-beslisser waarnemer wordt bevestigd', r.uitkomst === UITKOMST.OVEREENKOMT_MAAR_ANCHOR_NIET_GECONTROLEERD, r.uitkomst)
 }
 {
   // 11e. uitvoerder_id moet gebonden zijn in de entry_hash: twee verder identieke
@@ -247,7 +247,7 @@ console.log('geplante fouten: elk moet de JUISTE, eigen uitkomst geven, niet zom
   const zelfrapportageViaB = maakUitvoeringEntry({ beslissing_id: 'b-12b', waargenomen_velden: GEBONDEN, waarnemer_id: 'agent-bob' })
   const log = { entries: ketting([beslissingA, beslissingB, zelfrapportageViaB]), anchor: { signed_time_promise: 'sha256:x' } }
   const r = controleerUitvoeringBijBeslissing('b-12b', log)
-  t('13. gedocumenteerde grens: zelfrapportage via een inhoudelijk identieke buurbeslissing wordt NIET gevangen (bewuste keuze, zie ZESDE EERLIJKE GRENS)', r.uitkomst === UITKOMST.OVEREENKOMT_EN_ONAFHANKELIJK_BEVESTIGD, r.uitkomst)
+  t('13. gedocumenteerde grens: zelfrapportage via een inhoudelijk identieke buurbeslissing wordt NIET gevangen (bewuste keuze, zie ZESDE EERLIJKE GRENS)', r.uitkomst === UITKOMST.OVEREENKOMT_MAAR_ANCHOR_NIET_GECONTROLEERD, r.uitkomst)
 }
 {
   // 13b. DE REGRESSIETEST VOOR DE INGETROKKEN REPARATIE: een volledig eerlijke, onverwante
@@ -262,7 +262,7 @@ console.log('geplante fouten: elk moet de JUISTE, eigen uitkomst geven, niet zom
   const eerlijkeOnverwanteGetuige = maakUitvoeringEntry({ beslissing_id: 'b-13-echt', waargenomen_velden: GEBONDEN, waarnemer_id: 'carol' })
   const log = { entries: ketting([onverwanteBeslissing, echteBeslissing, eerlijkeOnverwanteGetuige]), anchor: { signed_time_promise: 'sha256:x' } }
   const r = controleerUitvoeringBijBeslissing('b-13-echt', log)
-  t('13b. een eerlijke, onverwante waarnemer wordt NOOIT afgewezen puur om een toevallige naam-match met een ongerelateerde, gelijkvormige buurbeslissing', r.uitkomst === UITKOMST.OVEREENKOMT_EN_ONAFHANKELIJK_BEVESTIGD, r.uitkomst)
+  t('13b. een eerlijke, onverwante waarnemer wordt NOOIT afgewezen puur om een toevallige naam-match met een ongerelateerde, gelijkvormige buurbeslissing', r.uitkomst === UITKOMST.OVEREENKOMT_MAAR_ANCHOR_NIET_GECONTROLEERD, r.uitkomst)
 }
 {
   // 13c. Sanity, ongewijzigd behouden: een ECHT andere beslissing (andere inhoud, andere
@@ -272,7 +272,7 @@ console.log('geplante fouten: elk moet de JUISTE, eigen uitkomst geven, niet zom
   const echteWaarnemer = maakUitvoeringEntry({ beslissing_id: 'b-13a', waargenomen_velden: GEBONDEN, waarnemer_id: 'waarnemer-charlie' })
   const log = { entries: ketting([beslissingA, beslissingAnders, echteWaarnemer]), anchor: { signed_time_promise: 'sha256:x' } }
   const r = controleerUitvoeringBijBeslissing('b-13a', log)
-  t('13c. een beslissing met andere inhoud (andere hash) beïnvloedt een eerlijke derde partij niet', r.uitkomst === UITKOMST.OVEREENKOMT_EN_ONAFHANKELIJK_BEVESTIGD, r.uitkomst)
+  t('13c. een beslissing met andere inhoud (andere hash) beïnvloedt een eerlijke derde partij niet', r.uitkomst === UITKOMST.OVEREENKOMT_MAAR_ANCHOR_NIET_GECONTROLEERD, r.uitkomst)
 }
 {
   // 14. maakUitvoeringEntry moet een per ongeluk meegegeven uitvoerder_id net zo hard
@@ -329,7 +329,7 @@ console.log('geplante fouten: elk moet de JUISTE, eigen uitkomst geven, niet zom
   const echteDerde = maakUitvoeringEntry({ beslissing_id: 'b-16', waargenomen_velden: GEBONDEN, waarnemer_id: 'waarnemer-echt' })
   const log = { entries: ketting([beslissing, echteDerde]), anchor: { signed_time_promise: 'sha256:x' } }
   const r = controleerUitvoeringBijBeslissing('b-16', log)
-  t('16. uitvoerder_id===beslisser_id (geen aparte uitvoerder) laat een echte derde partij nog gewoon bevestigen', r.uitkomst === UITKOMST.OVEREENKOMT_EN_ONAFHANKELIJK_BEVESTIGD, r.uitkomst)
+  t('16. uitvoerder_id===beslisser_id (geen aparte uitvoerder) laat een echte derde partij nog gewoon bevestigen', r.uitkomst === UITKOMST.OVEREENKOMT_MAAR_ANCHOR_NIET_GECONTROLEERD, r.uitkomst)
 }
 {
   // 17. Type-confusion op uitvoerder_id, dezelfde striktheid als op actor_id (test 9/9b/9c).
@@ -406,7 +406,7 @@ console.log('geplante fouten: elk moet de JUISTE, eigen uitkomst geven, niet zom
   const logEcht = { entries, anchor: { signed_time_promise: getuige.teken(hoofdHash) } }
 
   const rGeen = controleerUitvoeringBijBeslissing('b-20', logEcht)
-  t('20a. zonder getuigeDid: oud gedrag, alleen aanwezigheid gecontroleerd', rGeen.uitkomst === UITKOMST.OVEREENKOMT_EN_ONAFHANKELIJK_BEVESTIGD && rGeen.anchor_handtekening_gecontroleerd === false, JSON.stringify(rGeen))
+  t('20a. zonder getuigeDid: een EIGEN uitkomst (10 dec 2026, Yedidel Louck), nooit de sterke naam met alleen een vlag ernaast', rGeen.uitkomst === UITKOMST.OVEREENKOMT_MAAR_ANCHOR_NIET_GECONTROLEERD, JSON.stringify(rGeen))
 
   const rMetEcht = controleerUitvoeringBijBeslissing('b-20', logEcht, getuige.did)
   t('20b. met getuigeDid en een echte handtekening: bevestigd, EN gemarkeerd als echt gecontroleerd', rMetEcht.uitkomst === UITKOMST.OVEREENKOMT_EN_ONAFHANKELIJK_BEVESTIGD && rMetEcht.anchor_handtekening_gecontroleerd === true, JSON.stringify(rMetEcht))
