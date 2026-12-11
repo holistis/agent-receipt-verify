@@ -1,0 +1,46 @@
+{
+  "schema_version": "3.0.0",
+  "verifies": "attempt-identity",
+  "requires_chain_read": false,
+  "provenance": [
+    "x402 specification v2 section 5.5, Settlement and Refusal Identity Invariant, as proposed in x402-foundation/x402 pull request 3776 on branch spec/settlement-refusal-identity-invariant and not on main; checked against commit 2819ed7 (arrival-order query canonicalization) on 26 October 2026",
+    "the gap these cover was named by ruiruii in erc-8004/erc-8004-contracts#99 on 18 October 2026: each of the four evidence layers depends on an attempt identity that none of them defines",
+    "the section names these vectors as the interim normative home until a permanent location in the x402 repository is agreed",
+    "this pair was proposed by holistis in x402-foundation/x402 pull request 3776, comment 7601579387 on 10 December 2026, and the author of the section agreed to have it among these vectors in comment 7610816271 on 11 December 2026; nobody outside this project has recomputed it yet"
+  ],
+  "id": "attempt-identity-canonical-query-plus-vs-percent20-distinct",
+  "clause": "canonical-members",
+  "encodes": "q=a+b and q=a%20b are two attempts. A parser that reads form-style space encoding sees the value a b in both, but the identity is taken over the query as presented, and a literal plus stays a plus. Positive control.",
+  "description": "The plus sign and the percent-encoded space give different identities.",
+  "input": {
+    "canonical_variants": [
+      {
+        "raw": {
+          "method": "POST",
+          "path": "/api/paid/verify-ownership",
+          "contentType": "application/json",
+          "query": "q=a+b",
+          "bodyBase64": "eyJlbmRwb2ludCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vYXBpL2hlYWx0aCIsIm93bmVyQWRkcmVzcyI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9"
+        },
+        "identity": "c07a272986caee0a0e604ddf63feccd7216fc998c9d43698059df63847ad84d5"
+      },
+      {
+        "raw": {
+          "method": "POST",
+          "path": "/api/paid/verify-ownership",
+          "contentType": "application/json",
+          "query": "q=a%20b",
+          "bodyBase64": "eyJlbmRwb2ludCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vYXBpL2hlYWx0aCIsIm93bmVyQWRkcmVzcyI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9"
+        },
+        "identity": "9a024982d902bde39956ad156e7fd8dae73863397bc160c5a24be7b91f38a762"
+      }
+    ]
+  },
+  "expected": {
+    "outcome": "PASS"
+  },
+  "limits": [
+    "This says what the identity does, not what a handler should do. It does not say that the two requests mean something different to the application, and it does not choose between making the client use one encoder and declaring a parser profile.",
+    "The identity values are labels produced by one function of ours, like those of the other recording vectors. The known-answer vectors known-answer-query-plus-stays-plus and known-answer-query-decode-then-encode pin the canonical query itself."
+  ]
+}
