@@ -1,0 +1,46 @@
+{
+  "schema_version": "3.0.0",
+  "verifies": "attempt-identity",
+  "requires_chain_read": false,
+  "provenance": [
+    "x402 specification v2 section 5.5, Settlement and Refusal Identity Invariant, as proposed in x402-foundation/x402 pull request 3776 on branch spec/settlement-refusal-identity-invariant and not on main; checked against commit 2819ed7 (arrival-order query canonicalization) on 26 October 2026",
+    "the gap these cover was named by ruiruii in erc-8004/erc-8004-contracts#99 on 18 October 2026: each of the four evidence layers depends on an attempt identity that none of them defines",
+    "the section names these vectors as the interim normative home until a permanent location in the x402 repository is agreed",
+    "this pair was proposed by holistis in x402-foundation/x402 pull request 3776, comment 7601579387 on 10 December 2026, and the author of the section agreed to have it among these vectors in comment 7610816271 on 11 December 2026; nobody outside this project has recomputed it yet"
+  ],
+  "id": "attempt-identity-canonical-query-plus-vs-percent20-folded",
+  "clause": "canonical-members",
+  "encodes": "An implementation that folds a plus into a space before it hashes gives q=a+b and q=a%20b the same identity, derived from a form that ingress never saw.",
+  "description": "Two different requests share one identity.",
+  "input": {
+    "canonical_variants": [
+      {
+        "raw": {
+          "method": "POST",
+          "path": "/api/paid/verify-ownership",
+          "contentType": "application/json",
+          "query": "q=a+b",
+          "bodyBase64": "eyJlbmRwb2ludCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vYXBpL2hlYWx0aCIsIm93bmVyQWRkcmVzcyI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9"
+        },
+        "identity": "9a024982d902bde39956ad156e7fd8dae73863397bc160c5a24be7b91f38a762"
+      },
+      {
+        "raw": {
+          "method": "POST",
+          "path": "/api/paid/verify-ownership",
+          "contentType": "application/json",
+          "query": "q=a%20b",
+          "bodyBase64": "eyJlbmRwb2ludCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vYXBpL2hlYWx0aCIsIm93bmVyQWRkcmVzcyI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9"
+        },
+        "identity": "9a024982d902bde39956ad156e7fd8dae73863397bc160c5a24be7b91f38a762"
+      }
+    ]
+  },
+  "expected": {
+    "outcome": "FAIL",
+    "reason_code": "DIFFERENT_REQUEST_SAME_IDENTITY"
+  },
+  "limits": [
+    "This shows one folding implementation. A client that sends only one of the two forms never meets the case, so it says nothing about how a handler parses the query."
+  ]
+}
