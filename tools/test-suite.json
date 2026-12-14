@@ -51,6 +51,8 @@
     "tools/guardrails.mjs",
     "test/policy-attestation.mjs",
     "test/policy-attestation-log.mjs",
+    "test/inntris-evidence-pack.test.mjs",
+    "test/inntris-primitives.test.mjs",
     "test/policy-attestation-sign.mjs"
   ],
   "notRun": {
