@@ -20,6 +20,7 @@ issued it. See CONFORMANCE.md for what is deliberately left unmeasured.
 ```
 npx -y agent-receipt-verify attempt-identity   # 75 vectors for x402 spec section 5.5
 npx -y agent-receipt-verify link-vectors       # 14 vectors (13 offline), receipt to settlement
+npx -y agent-receipt-verify order-dedup        # 3 vectors, which dedup key survives a resigned retry
 npx -y agent-receipt-verify kanon              # cross-check against iamonuwa/kanon
 ```
 
