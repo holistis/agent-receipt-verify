@@ -81,6 +81,7 @@ export const UITKOMST = Object.freeze({
   KETEN_GEBROKEN: 'keten_gebroken',
   ONVERIFIEERBAAR_GEEN_GETUIGE: 'onverifieerbaar_geen_getuige',
   ANCHOR_HANDTEKENING_ONGELDIG: 'anchor_handtekening_ongeldig',
+  OVEREENKOMT_MAAR_ANCHOR_NIET_GECONTROLEERD: 'overeenkomt_maar_anchor_niet_gecontroleerd',
 })
 
 function sha256hex(tekst) {
@@ -294,40 +295,37 @@ export function maakUitvoeringEntry({ beslissing_id, waargenomen_velden, waarnem
 }
 
 /**
- * De eigenlijke toets: hoort de uitvoering bij DEZE beslissing, onafhankelijk
- * herberekend, getuigen-bevestigd, niet achteraf gewijzigd of teruggedateerd. `log` is
- * het volledige, gedeelde kettingverslag; de volgorde IN de ketting is het bewijs van
- * "eerst besloten, dan uitgevoerd", nooit een los tijdstempel-veld.
- * `log.anchor.signed_time_promise` is, als in policy-version-binding.mjs, de
- * ondertekende belofte van een ECHTE, onafhankelijke getuige over de ketting-staat;
- * ontbreekt die, dan geeft deze functie ONVERIFIEERBAAR_GEEN_GETUIGE, nooit een gok.
+ * De eigenlijke toets: hoort de uitvoering bij DEZE beslissing, onafhankelijk herberekend,
+ * getuigen-bevestigd, niet achteraf gewijzigd of teruggedateerd. `log` is het volledige,
+ * gedeelde kettingverslag; de volgorde IN de ketting is het bewijs van "eerst besloten, dan
+ * uitgevoerd", nooit een los tijdstempel-veld. `log.anchor.signed_time_promise` is, als in
+ * policy-version-binding.mjs, de ondertekende belofte van een ECHTE, onafhankelijke getuige
+ * over de ketting-staat; ontbreekt die, dan ONVERIFIEERBAAR_GEEN_GETUIGE, nooit een gok.
  *
- * Vier bewust NIET-gedichte grenzen, doorgenummerd op de twee in de bestandskop. DERDE:
- * zonder `getuigeDid` (did:key) checkt de anchor-check hieronder alleen AANWEZIGHEID; mét
- * `getuigeDid` doet deze functie zelf de echte Ed25519-check op de hoofd-hash van de AL
- * genomen snapshots (geen aanroep van verifieerAnchorBijKettingHoofd, zie de TOCTOU-uitleg
- * verderop) en geeft ANCHOR_HANDTEKENING_ONGELDIG terug als die faalt -- opt-in, zonder dit
- * argument blijft het oude gedrag ongewijzigd. VIJFDE, nog volledig open: zelfs een geldige
- * handtekening bewijst nooit dat de getuige een ANDERE partij is dan beslisser/uitvoerder/
- * waarnemer, en ook niet WANNEER getekend is. VIERDE: `uitvoerder_id` is een ONGEVERIFIEERDE,
- * eenzijdige bewering van de beslisser -- weglating geeft stilzwijgend de zwakkere toets,
- * vandaar `derde_rol_gecontroleerd` in het eindresultaat (`false` ≠ `true`). ZESDE: "omzeiling
- * via een inhoudelijk identieke buurbeslissing" is INGETROKKEN (9 dec 2026): zonder nonce/tijd
- * in gebonden_velden kan niets "hetzelfde voorval, dubbel gelabeld" onderscheiden van "twee
- * eerlijke voorvallen met toevallig dezelfde vorm" -- wie dit wil uitsluiten, voegt zelf een
- * nonce/tijd toe aan gebonden_velden.
+ * Vier bewust NIET-gedichte grenzen, doorgenummerd op de twee in de bestandskop. DERDE: zonder
+ * `getuigeDid` checkt de anchor-check alleen AANWEZIGHEID, met een EIGEN uitkomstnaam
+ * (OVEREENKOMT_MAAR_ANCHOR_NIET_GECONTROLEERD, sinds 10 dec 2026 op aanwijzen van Yedidel
+ * Louck: een vlag naast een optimistische naam was niet genoeg). Mét `getuigeDid` doet deze
+ * functie zelf de echte Ed25519-check op de hoofd-hash van de AL genomen snapshots (geen
+ * aanroep van verifieerAnchorBijKettingHoofd, zie de TOCTOU-uitleg verderop) en geeft
+ * ANCHOR_HANDTEKENING_ONGELDIG terug als die faalt. VIJFDE, nog volledig open: zelfs een
+ * geldige handtekening bewijst nooit dat de getuige een ANDERE partij is dan beslisser/
+ * uitvoerder/waarnemer, en ook niet WANNEER getekend is. VIERDE: `uitvoerder_id` is een
+ * ONGEVERIFIEERDE, eenzijdige bewering van de beslisser -- weglating geeft stilzwijgend de
+ * zwakkere toets, vandaar `derde_rol_gecontroleerd` in het eindresultaat (`false` ≠ `true`).
+ * ZESDE: "omzeiling via een inhoudelijk identieke buurbeslissing" is INGETROKKEN (9 dec 2026):
+ * zonder nonce/tijd in gebonden_velden is "hetzelfde voorval, dubbel gelabeld" niet te
+ * onderscheiden van "twee eerlijke voorvallen met toevallig dezelfde vorm".
  */
 export function controleerUitvoeringBijBeslissing(beslissing_id, log, getuigeDid) {
   if (typeof beslissing_id !== 'string' || !beslissing_id) {
     throw new Error('beslissing_id is verplicht')
   }
-  // Zelfde eis als uitvoerder_id: niet meegeven is geldig (oud gedrag), wél meegeven met
-  // een lege/niet-tekst-waarde is een aanroeper-fout, geen stille terugval.
+  // Zelfde eis als uitvoerder_id: niet meegeven is geldig, een lege/niet-tekst-waarde niet.
   if (getuigeDid !== undefined && (typeof getuigeDid !== 'string' || !getuigeDid)) {
     throw new Error('getuigeDid is gezet maar is geen niet-lege tekst')
   }
-  // keten() is de ENIGE plek die van log.entries zelf leest; alles hieronder werkt op
-  // de momentopnamen die hij teruggeeft (zie de uitleg bij keten() hierboven).
+  // keten() is de ENIGE plek die van log.entries leest; alles hieronder werkt op snapshots.
   const snapshots = keten(log)
   if (snapshots === null) {
     return { uitkomst: UITKOMST.KETEN_GEBROKEN }
@@ -336,8 +334,7 @@ export function controleerUitvoeringBijBeslissing(beslissing_id, log, getuigeDid
   if (beslissingen.length === 0) {
     return { uitkomst: UITKOMST.NIET_GEVONDEN }
   }
-  // Dezelfde eis als bij HERHAALD hieronder, nu ook op beslissingen: de eerste van twee
-  // gelijknamige stilzwijgend als DE beslissing lezen liet een afwijkende tweede onopgemerkt.
+  // Zelfde eis als HERHAALD: de eerste van twee gelijknamige als DE beslissing lezen liet een afwijkende tweede onopgemerkt.
   if (beslissingen.length > 1) {
     return { uitkomst: UITKOMST.MEERDERE_BESLISSINGEN, aantal: beslissingen.length }
   }
@@ -347,8 +344,7 @@ export function controleerUitvoeringBijBeslissing(beslissing_id, log, getuigeDid
   if (uitvoeringen.length === 0) {
     return { uitkomst: UITKOMST.NIET_GEVONDEN }
   }
-  // Met opzet ook afgewezen bij een onschuldige retry: zonder een eigen poging-nonce in
-  // gebonden_velden is die niet te onderscheiden van een echte, kwaadaardige herhaling.
+  // Met opzet ook afgewezen bij een onschuldige retry: zonder een poging-nonce niet te onderscheiden van een echte herhaling.
   if (uitvoeringen.length > 1) {
     return { uitkomst: UITKOMST.HERHAALD, aantal: uitvoeringen.length }
   }
@@ -367,13 +363,10 @@ export function controleerUitvoeringBijBeslissing(beslissing_id, log, getuigeDid
   if (beslissingSnap.uitvoerder_id && uitvoeringSnap.actor_id === beslissingSnap.uitvoerder_id) {
     return { uitkomst: UITKOMST.NIET_ONAFHANKELIJK_WAARGENOMEN }
   }
-  // GEVONDEN DOOR EEN EXTERNE TEGENLEZING, zelf bevestigd (10 dec 2026, zie test 21): hier
-  // verifieerAnchorBijKettingHoofd(log, ...) aanroepen zou log.entries/log.anchor een TWEEDE,
-  // onafhankelijke keer lezen -- hetzelfde TOCTOU-patroon dat keten() al repareert, nu via de
-  // anchor-integratie opnieuw binnengeslopen (een entries-getter die bij lezing 2 ketting B
-  // teruggeeft, zou de inhoud/identiteit op A laten draaien en de handtekening op B). Daarom
-  // hieronder alleen de AL genomen `snapshots` en deze ene lezing van `handtekening`, nooit
-  // nog een aanroep van verifieerAnchorBijKettingHoofd/kettingHoofdHash.
+  // GEEN aanroep van verifieerAnchorBijKettingHoofd/kettingHoofdHash hier: dat zou
+  // log.entries/log.anchor een TWEEDE, onafhankelijke keer lezen, hetzelfde TOCTOU-patroon
+  // dat keten() al repareert (zie test 21). Alleen de AL genomen `snapshots` en deze ene
+  // lezing van `handtekening`.
   const handtekening = log.anchor?.signed_time_promise
   // Zonder getuigeDid alleen AANWEZIGHEID gecontroleerd -- DERDE/VIJFDE grens, JSDoc hierboven.
   if (!handtekening) {
@@ -389,11 +382,18 @@ export function controleerUitvoeringBijBeslissing(beslissing_id, log, getuigeDid
   if (uitvoeringSnap.hash !== beslissingSnap.hash) {
     return { uitkomst: UITKOMST.AFWIJKEND }
   }
+  // GEVONDEN DOOR YEDIDEL LOUCK (10 dec 2026): zonder getuigeDid gaf dit altijd de sterke
+  // naam, met alleen een vlag ernaast -- een haastige lezer die alleen `uitkomst` leest, ziet
+  // dan "bevestigd" terwijl de handtekening nooit gecontroleerd is. Nu een EIGEN uitkomst,
+  // geen vlag naast een optimistische naam. Bewust BREKEND.
+  if (!getuigeDid) {
+    return { uitkomst: UITKOMST.OVEREENKOMT_MAAR_ANCHOR_NIET_GECONTROLEERD, derde_rol_gecontroleerd: Boolean(beslissingSnap.uitvoerder_id) }
+  }
   return {
     uitkomst: UITKOMST.OVEREENKOMT_EN_ONAFHANKELIJK_BEVESTIGD,
     // VIERDE eerlijke grens: true alleen als DEZE beslissing een uitvoerder_id bond.
     derde_rol_gecontroleerd: Boolean(beslissingSnap.uitvoerder_id),
-    // DERDE eerlijke grens: true alleen als de AANROEPER getuigeDid meegaf EN hij klopte.
-    anchor_handtekening_gecontroleerd: Boolean(getuigeDid),
+    // Altijd true hier: dit pad is alleen bereikt na een geslaagde ed25519Klopt()-controle.
+    anchor_handtekening_gecontroleerd: true,
   }
 }
