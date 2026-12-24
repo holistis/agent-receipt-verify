@@ -297,6 +297,22 @@ inside a real settlement envelope; only a paid call can.
 Buyer and seller are both us, so this shows the chain closes end to end. It does
 not show that anyone else is using it.
 
+**`LINKED: yes` says a settlement happened, never that the right amount moved.**
+A version 2 receipt carries no amount of its own (see the examples above: only
+`resourceUrl`, `payer` and a commitment hash), so linking it to one settlement
+proves the nonce was consumed, nothing about how much was transferred. Credit:
+babyblueviper1 (AP2#424, 2026-12-24), who made the same point against AP2's
+mandate/receipt pair and published a worked example that keeps a claimed amount
+apart from one read straight from the chain's own Transfer logs.
+`src/x402-settlement-amount.mjs` applies that here: `leesAfrekeningBedrag` reads
+the ERC-20 `Transfer` log for the settlement `linkBonnetje` already found, and
+`vergelijkMetVerwacht` compares it with an amount from outside the receipt (the
+402 offer that invited the payment); neither ever guesses, so a missing or
+ambiguous log reports `not_measured`, never a silent match. It is a separate,
+optional check, not a new rung on the ladder above: it needs an expected amount
+the CLI does not currently collect, so today it is a library call, not yet a
+`--expect-amount=` flag.
+
 Three of the four are on Base Sepolia. The fourth, `receipt-live-base-mainnet.json`, is a real payment of 0.001 USDC on Base mainnet on 2 November 2026, with the registration, the payment and the feedback on chain (agent 1150884). Someone outside our team, ruiruii, ran the `ground` command from a clean folder on the same day and reported that all four facts hold, that the feedbackHash opens on that settlement, and that the binding reads grounded at the payment block, the feedback block and now (erc-8004/erc-8004-contracts, issue 99, comment 6578898622). One line stays not measured: the rule that the payment lands after the agent was registered, because a public RPC will not serve the archive read for the registration block. Pass `--rpc=` with an endpoint that serves log ranges, and for the registration rule an archive node. Buyer and seller are both us, so this too shows the chain closes, not that anyone else uses it.
 
 ## Is an ERC-8004 feedback grounded in a payment?
