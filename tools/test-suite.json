@@ -3,6 +3,7 @@
     "test/interop.mjs",
     "test/canonical.mjs",
     "test/link-onchain.mjs",
+    "test/settlement-amount.mjs",
     "test/profiel.mjs",
     "test/eip3009.mjs",
     "test/conformance.mjs",
