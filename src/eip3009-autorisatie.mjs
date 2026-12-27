@@ -22,10 +22,13 @@
 //      tweede geldige vorm van dezelfde handtekening)
 //   3. geldigheidsvenster
 //   4. herstellen en de ondertekenaar vergelijken
-//   5. bedrag (zijn tekst: "caught only after the signature verifies")
+//   5. ontvanger en bedrag (zijn tekst: "caught only after the signature verifies")
 //   6. nonce al verbruikt
 // Een andere volgorde geeft bij een vector met twee gebreken een andere redencode. Waar
 // wij van hem afwijken hoort dat GEMELD te worden en niet weggepoetst tot het groen is.
+//
+// WAT HIER NIET WORDT GECONTROLEERD: het saldo van de betaler, de stand van de nonce op de keten en een
+// simulatie van de overdracht. VALID zegt dat de controles hierboven zijn gehaald, niet dat de afrekening slaagt.
 //
 // ethers is optioneel in dit pakket. Zonder dat pakket kan stap 4 niet en komt de
 // uitslag terug als ONGEMETEN, nooit als afgekeurd: een gat in onze meter is geen
@@ -34,6 +37,7 @@
 import { laadEthers } from './x402-conformance-treden.mjs'
 import { draaiMetIntegriteit, eersteRegel, lijstVectoren } from './suite-integriteit.mjs'
 import { isMain } from './is-main.mjs'
+import { leesGeheelGetal, leesTijdstip, leesAdres, isVerbruikt, isNonce } from './invoer-lezen.mjs'
 
 /** De helft van de secp256k1-groepsorde. Daarboven is een handtekening kneedbaar. */
 const HALVE_ORDE = 0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0n
@@ -125,6 +129,10 @@ export function isKneedbaar(signature) {
 /**
  * Beoordeelt een enkele autorisatie.
  *
+ * DE EIS. Zonder meer is dat `input.accepted`, zoals in de vectoren. In x402 v2 is dat de kopie die de KLANT
+ * meestuurt, dus een server geeft zijn eigen eis mee als `context.requirements`; anders controleert hij de
+ * ontvanger, het bedrag en het token van de klant tegen de klant. De uitslag zegt in `requirementsFrom` welke het was.
+ *
  * Geeft { valid, reason_code } terug in exact de vorm die kanon se vectoren in hun
  * `expected` gebruiken, plus `ongemeten` met een reden als de controle niet KON
  * draaien. Die derde mogelijkheid staat niet in zijn schema, en dat is precies het
@@ -134,22 +142,30 @@ export function isKneedbaar(signature) {
 export async function beoordeelAutorisatie(input, context = {}) {
   const uitslag = await beoordeelBinnen(input, context)
   const payerScope = context.payerHasCode === true ? 'code' : context.payerHasCode === false ? 'no-code' : 'unknown'
-  return { ...uitslag, payerScope }
+  return { ...uitslag, payerScope, requirementsFrom: 'requirements' in context ? 'caller' : 'payment' }
 }
 
 async function beoordeelBinnen(input, context = {}) {
-  const doelNetwerk = context.doelNetwerk ?? input?.accepted?.network
-  const accepted = input?.accepted ?? {}
+  // Een server die een eis opzoekt en niets vindt mag nooit ongemerkt op de kopie van de klant terugvallen.
+  if ('requirements' in context && (context.requirements === null || typeof context.requirements !== 'object')) {
+    return { valid: false, reason_code: 'invalid_payment_requirements', detail: 'context.requirements was given but holds nothing' }
+  }
+  const accepted = context.requirements ?? input?.accepted ?? {}
+  const geclaimd = input?.accepted?.network ?? accepted.network
+  const doelNetwerk = context.doelNetwerk ?? accepted.network
   const auth = input?.payload?.authorization ?? {}
   const signature = input?.payload?.signature
-  const nu = Number(context.verification_time ?? Math.floor(Date.now() / 1000))
   // WELKE BETALER. true: heeft code, false: heeft geen code, niet opgegeven: onbekend (dan gedragen wij ons als voor een
   // betaler zonder code en zeggen dat in de uitslag). Zie het commentaar bij stap 2 en 4, en x402#2725 en x402#3925.
   const payerScope = context.payerHasCode === true ? 'code' : context.payerHasCode === false ? 'no-code' : 'unknown'
 
   // 1. Netwerk, in platte tekst, voor er iets met de handtekening gebeurt.
-  if (String(doelNetwerk) !== String(accepted.network)) {
+  if (typeof accepted.network !== 'string' || geclaimd !== accepted.network || String(doelNetwerk) !== accepted.network) {
     return { valid: false, reason_code: 'NETWORK_MISMATCH' }
+  }
+  // De handtekening komt van de klant en wordt hieronder als tekst gelezen; iets anders laat de functie omvallen.
+  if (typeof signature !== 'string' || !/^0x[0-9a-f]*$/i.test(signature)) {
+    return { valid: false, reason_code: 'invalid_exact_evm_payload_signature', detail: 'the signature is not a 0x hex string' }
   }
 
   // 1b. Een ERC-6492-omhulling om de handtekening, van een betaler zonder code. Sinds x402#3925 (tekst op 52556d1b, nog niet
@@ -185,9 +201,14 @@ async function beoordeelBinnen(input, context = {}) {
     return { valid: false, reason_code: 'SIG_MALLEABLE' }
   }
 
-  // 3. Het geldigheidsvenster.
-  if (nu < Number(auth.validAfter)) return { valid: false, reason_code: 'NOT_YET_VALID' }
-  if (nu > Number(auth.validBefore)) return { valid: false, reason_code: 'EXPIRED' }
+  // 3. Het geldigheidsvenster. Het token eist now > validAfter en now < validBefore (FiatTokenV2
+  // _requireValidAuthorization; EIP-3009 zegt "after" en "before"), dus op de grens zelf is een betaling niet geldig.
+  const nu = leesTijdstip(context.verification_time)
+  if (nu === null) return ongemeten('context.verification_time is not a unix time in seconds, so the validity window was not checked')
+  const vanaf = leesGeheelGetal(auth.validAfter), tot = leesGeheelGetal(auth.validBefore)
+  if (vanaf === null || tot === null) return { valid: false, reason_code: 'invalid_payload', detail: 'validAfter and validBefore must be whole numbers of seconds' }
+  if (nu <= vanaf) return { valid: false, reason_code: 'NOT_YET_VALID' }
+  if (nu >= tot) return { valid: false, reason_code: 'EXPIRED' }
 
   // 4. Herstellen en de ondertekenaar vergelijken, ALLEEN voor een betaler zonder code. Heeft de
   // betaler code (een slimme portemonnee, of een gewoon adres met een EIP-7702-delegatie), dan
@@ -201,24 +222,10 @@ async function beoordeelBinnen(input, context = {}) {
     hersteld = g.hersteld
   }
 
-  // 5. Het bedrag, pas NA de handtekening: een authentiek ondertekende afwijking.
-  //
-  // DE STANDAARD NEEMT HIER GEEN POSITIE IN, DUS WIJ MAKEN DE KEUZE ZICHTBAAR. Twee
-  // referentie-implementaties eisen GELIJKHEID en wijzen dus ook te veel betalen af:
-  // go/mechanisms/evm/exact/facilitator/eip3009.go regel 65 (`Cmp(requiredValue) != 0`,
-  // fout ErrAuthorizationValueMismatch) en python/x402/mechanisms/evm/exact/
-  // facilitator.py regel 235 (`!=`), met op regel 168 de eigen zin "Amount exactly
-  // matches requirements.amount". Onze eerste versie liet te veel betalen toe en zou
-  // dus op dat ene geval van hen afwijken, terwijl geen enkele gepubliceerde vector
-  // het dekt. Daarom staat 'exact' nu als standaard, is 'at-least' een bewuste keuze,
-  // en draagt de uitslag ALTIJD welke van de twee gebruikt is.
-  const beleid = context.amountPolicy === 'at-least' ? 'at-least' : 'exact'
-  const betaald = BigInt(auth.value ?? 0)
-  const gevraagd = BigInt(accepted.amount ?? 0)
-  const bedragFout = beleid === 'exact' ? betaald !== gevraagd : betaald < gevraagd
-  if (bedragFout) {
-    return { valid: false, reason_code: 'AMOUNT_INSUFFICIENT', amountPolicy: beleid }
-  }
+  // 5. Ontvanger en bedrag, pas NA de handtekening: een authentiek ondertekende afwijking.
+  const eis = controleerEis({ auth, accepted, context })
+  if (eis.uitslag) return eis.uitslag
+  const beleid = eis.beleid
 
   // 6. Is deze nonce al verbruikt, PER BETALER en niet over iedereen heen.
   //
@@ -230,40 +237,74 @@ async function beoordeelBinnen(input, context = {}) {
   // zou een geldige betaling van een andere partij weigeren die toevallig dezelfde
   // 32 bytes koos. Onze eerste versie deed precies dat.
   //
-  // Twee vormen worden aanvaard. Een platte lijst hoort bij DEZE betaler, want zo
-  // gebruiken de gepubliceerde vectoren hem. Een object met het adres als sleutel is
+  // Twee vormen worden aanvaard. Een lijst of Set hoort bij DEZE betaler, want zo
+  // gebruiken de gepubliceerde vectoren hem. Een object of Map met het adres als sleutel is
   // de nauwkeurige vorm en komt overeen met wat het token-contract doet.
-  const betaler = String(auth.from ?? '').toLowerCase()
-  const bron = context.seen_nonces
-  let gezien = []
-  if (Array.isArray(bron)) gezien = bron
-  else if (bron && typeof bron === 'object') {
-    for (const [adres, lijst] of Object.entries(bron)) {
-      if (String(adres).toLowerCase() === betaler) gezien = lijst ?? []
-    }
-  }
-  if (gezien.map((n) => String(n).toLowerCase()).includes(String(auth.nonce).toLowerCase())) {
-    return { valid: false, reason_code: 'NONCE_REPLAY' }
-  }
+  const gebruikt = isVerbruikt(context.seen_nonces, auth.from, auth.nonce)
+  if (gebruikt === null) return ongemeten('context.seen_nonces is not a list, Set, Map or object of lists of nonce strings, so replay was not checked')
+  if (gebruikt) return { valid: false, reason_code: 'NONCE_REPLAY' }
 
   if (ingepaktMetToegestaneFactory) {
-    return { valid: false, reason_code: null, ongemeten: true, reden: 'the signature is an ERC-6492 wrapper with an allowlisted factory; every other rule passed here, but it can only be accepted through a simulation that deploys the account and makes the transfer together, which this offline check does not run' }
+    return ongemeten('the signature is an ERC-6492 wrapper with an allowlisted factory; every other rule passed here, but it can only be accepted through a simulation that deploys the account and makes the transfer together, which this offline check does not run')
   }
   if (payerScope === 'code') {
-    return { valid: false, reason_code: null, ongemeten: true, reden: 'the payer has code, so the token checks the signature with ERC-1271 on chain; every other rule passed here but the signature itself was not checked' }
+    return ongemeten('the payer has code, so the token checks the signature with ERC-1271 on chain; every other rule passed here but the signature itself was not checked')
   }
   return { valid: true, reason_code: 'VALID', ondertekenaar: hersteld, amountPolicy: beleid }
 }
 
+/** Niet te beoordelen: een gat in de controle of in de opgegeven context, geen oordeel over de betaling. */
+function ongemeten(reden) {
+  return { valid: false, reason_code: null, ongemeten: true, reden }
+}
+
+// Stap 5. DE STANDAARD NEEMT OVER TE VEEL BETALEN GEEN POSITIE IN, DUS WIJ MAKEN DE KEUZE ZICHTBAAR. Twee
+// referentie-implementaties eisen GELIJKHEID en wijzen dus ook te veel betalen af:
+// go/mechanisms/evm/exact/facilitator/eip3009.go regel 65 (`Cmp(requiredValue) != 0`,
+// fout ErrAuthorizationValueMismatch) en python/x402/mechanisms/evm/exact/
+// facilitator.py regel 235 (`!=`), met op regel 168 de eigen zin "Amount exactly
+// matches requirements.amount". Onze eerste versie liet te veel betalen toe en zou
+// dus op dat ene geval van hen afwijken, terwijl geen enkele gepubliceerde vector
+// het dekt. Daarom staat 'exact' nu als standaard, is 'at-least' een bewuste keuze,
+// en draagt de uitslag ALTIJD welke van de twee gebruikt is.
+//
+// De ontvanger stond hier eerst niet: een geldig ondertekende betaling aan iemand anders dan payTo kreeg VALID.
+// De tien vectoren hebben dat geval niet, dus zij bleven groen. De code is die van de x402-specificatie, hoofdstuk 9.
+function controleerEis({ auth, accepted, context }) {
+  const beleid = context.amountPolicy === 'at-least' ? 'at-least' : 'exact'
+  const stop = (reason_code, detail) => ({ uitslag: { valid: false, reason_code, detail, amountPolicy: beleid } })
+  if (accepted.scheme !== undefined && accepted.scheme !== 'exact') return stop('invalid_scheme', 'this verifier judges the exact scheme only')
+  const methode = accepted.extra?.assetTransferMethod
+  if (methode !== undefined && methode !== 'eip3009') return stop('invalid_payment_requirements', 'extra.assetTransferMethod must be eip3009 when it is present')
+  const payTo = leesAdres(accepted.payTo), gevraagd = leesGeheelGetal(accepted.amount)
+  if (payTo === null) return stop('invalid_payment_requirements', 'accepted.payTo is not an address')
+  if (gevraagd === null) return stop('invalid_payment_requirements', 'accepted.amount is not a whole number of atomic units')
+  const naar = leesAdres(auth.to), betaald = leesGeheelGetal(auth.value)
+  if (naar === null) return stop('invalid_payload', 'authorization.to is not an address')
+  if (betaald === null) return stop('invalid_payload', 'authorization.value is not a whole number of atomic units')
+  if (leesAdres(auth.from) === null) return stop('invalid_payload', 'authorization.from is not an address')
+  if (!isNonce(auth.nonce)) return stop('invalid_payload', 'authorization.nonce is not 32 bytes of hex')
+  if (naar !== payTo) return stop('invalid_exact_evm_payload_recipient_mismatch', 'the authorization pays another address than accepted.payTo')
+  if (beleid === 'exact' ? betaald !== gevraagd : betaald < gevraagd) return stop('AMOUNT_INSUFFICIENT')
+  return { beleid }
+}
+
 /** Stap 4: herstel de ondertekenaar en vergelijk. Geeft { hersteld } of { uitslag } als de beoordeling hier stopt. */
 async function controleerOndertekenaar({ auth, accepted, signature }) {
+  // ethers laat een ontbrekend domeinveld gewoon weg. Een handtekening over dat KLEINERE domein herstelt dan goed,
+  // terwijl het token haar weigert. Dus eerst: staan alle vier de velden er.
+  const domein = domeinUit(accepted)
+  const tekst = (x) => typeof x === 'string' && x.length > 0
+  if (!tekst(domein.name) || !tekst(domein.version) || domein.chainId === null || leesAdres(domein.verifyingContract) === null) {
+    return { uitslag: { valid: false, reason_code: 'invalid_payment_requirements', detail: 'the requirement needs network eip155:N, asset, extra.name and extra.version' } }
+  }
   const ethers = await laadEthers()
   if (!ethers) {
     return { uitslag: { valid: false, reason_code: null, ongemeten: true, reden: 'ethers ontbreekt, dus de handtekening is niet te herstellen' } }
   }
   let hersteld
   try {
-    hersteld = ethers.verifyTypedData(domeinUit(accepted), TRANSFER_TYPES, {
+    hersteld = ethers.verifyTypedData(domein, TRANSFER_TYPES, {
       from: auth.from, to: auth.to, value: auth.value,
       validAfter: auth.validAfter, validBefore: auth.validBefore, nonce: auth.nonce,
     }, signature)
@@ -273,6 +314,12 @@ async function controleerOndertekenaar({ auth, accepted, signature }) {
   }
   if (String(hersteld).toLowerCase() !== String(auth.from).toLowerCase()) {
     return { uitslag: { valid: false, reason_code: 'SIGNER_MISMATCH', hersteld } }
+  }
+  // Herstellen lukt ook met vormen die het token zelf weigert: 64 bytes (EIP-2098), of v als 0 of 1.
+  // FiatTokenV2 ECRecover eist 65 bytes en v 27 of 28, dus zoals aangeboden weigert het token deze handtekening.
+  // Een facilitator die v eerst herschrijft zou haar nog kunnen afrekenen; wij beoordelen haar zoals ze is.
+  if (!/^0x[0-9a-f]{128}(1b|1c)$/i.test(String(signature))) {
+    return { uitslag: { valid: false, reason_code: 'invalid_exact_evm_payload_signature', detail: 'the token only accepts a 65 byte signature with v 27 or 28' } }
   }
   return { hersteld }
 }
