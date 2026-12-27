@@ -1,0 +1,32 @@
+[
+  {
+    "id": "two-real-orders-identical-payload",
+    "description": "Two real, distinct orders for byte-identical content (same resource, same answer), each with its own order id and its own signed authorization nonce. A buyer who legitimately pays twice for the same content must get two deliveries, not one.",
+    "provenance": "x402-foundation/x402#2833, comments by viftode4 and alexar76, 14 December 2026",
+    "requests": [
+      { "order_id": "order-1", "nonce": "0xnonce-a", "payload_hash": "0xsame-content" },
+      { "order_id": "order-2", "nonce": "0xnonce-b", "payload_hash": "0xsame-content" }
+    ],
+    "expected_effects": 2
+  },
+  {
+    "id": "same-authorization-resent",
+    "description": "The exact same signed authorization is sent twice (a retried network call, not a new attempt by the buyer). Must settle once.",
+    "provenance": "x402-foundation/x402#2833, comment by viftode4, 14 December 2026 (giskard09's re-sign case)",
+    "requests": [
+      { "order_id": "order-1", "nonce": "0xnonce-a", "payload_hash": "0xcontent-1" },
+      { "order_id": "order-1", "nonce": "0xnonce-a", "payload_hash": "0xcontent-1" }
+    ],
+    "expected_effects": 1
+  },
+  {
+    "id": "same-order-resigned-new-nonce",
+    "description": "The same order is re-signed with a fresh authorization nonce, for example because the first attempt expired before it settled. This is a retry of one order, not a second order, and must settle once.",
+    "provenance": "x402-foundation/x402#2833, comment by viftode4, 14 December 2026",
+    "requests": [
+      { "order_id": "order-1", "nonce": "0xnonce-a", "payload_hash": "0xcontent-1" },
+      { "order_id": "order-1", "nonce": "0xnonce-c", "payload_hash": "0xcontent-1" }
+    ],
+    "expected_effects": 1
+  }
+]

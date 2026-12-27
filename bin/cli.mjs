@@ -85,6 +85,11 @@ function gebruik() {
   console.log('        that one settlement? 13 run offline, the chain-reading one is')
   console.log('        marked and skipped rather than failed.')
   console.log('')
+  console.log('  npx -y agent-receipt-verify order-dedup')
+  console.log('        3 vectors for the step BEFORE settlement: which dedup key tells a')
+  console.log('        retry from a second order. Only order id survives all three; see')
+  console.log('        vectors/order-dedup/README.md for the full table. Offline.')
+  console.log('')
   console.log('  npx -y agent-receipt-verify attempt-identity')
   console.log('        seventy-two vectors for the question the other layers assume: are these')
   console.log('        records about the SAME attempt? One acceptance and at least one refusal')
@@ -109,6 +114,7 @@ const onderdelen = {
   kanon: '../src/eip3009-autorisatie.mjs',
   beleid: '../bench/eip3009-beleid.mjs',
   'link-vectors': '../src/settlement-link-vectors.mjs',
+  'order-dedup': '../src/order-dedup.mjs',
   'attempt-identity': '../src/attempt-identity.mjs',
   'verify-delivery': '../src/verify-delivery.mjs',
 }
