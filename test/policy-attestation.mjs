@@ -242,6 +242,22 @@ console.log('rate-limiet: elk IP krijgt een grens per venster, op elk endpoint h
   t('een ANDER IP wordt niet geraakt door de limiet van het vorige IP', resAndereIp.statusCode === 200)
 }
 
+console.log('het logboek op schijf groeit mee met het verzoek, niet met het kwadraat van de nesting')
+{
+  const bestand = path.join(os.tmpdir(), 'policy-attestation-groei-' + Date.now() + '.json')
+  try {
+    const diep = '{"decision":' + '['.repeat(2000) + ']'.repeat(2000) + ',"log":[]}'
+    const res = nepRespons()
+    handle({ method: 'POST', headers: {}, socket: { remoteAddress: 'groei-' + Date.now() } }, res, diep, { price: 0, logPad: bestand })
+    t('diep geneste invoer wordt gewoon beantwoord', res.statusCode === 200, String(res.statusCode))
+    const grootte = fs.statSync(bestand).size
+    t('een verzoek van ' + diep.length + ' bytes kost hooguit een paar keer zoveel op schijf', grootte < 3 * diep.length + 4096, grootte + ' bytes')
+    t('en het logboek is daarna nog te lezen en klopt', logKlopt(laadLog(bestand)))
+  } finally {
+    fs.rmSync(bestand, { force: true })
+  }
+}
+
 console.log('')
 console.log(goed + ' groen, ' + fout + ' rood')
 process.exitCode = fout === 0 ? 0 : 1
