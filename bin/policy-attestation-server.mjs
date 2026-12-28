@@ -93,7 +93,9 @@ let geheugenLog = LEEG_LOG
 export function voegSynchroonToe(pad, attestatie, uitgegevenOp) {
   const huidig = pad ? laadLog(pad) : geheugenLog
   const nieuw = voegToe(huidig, attestatie, uitgegevenOp)
-  if (pad) schrijfAtomisch(pad, JSON.stringify(nieuw, null, 2))
+  // Zonder inspringen. Met inspringen groeide het bestand kwadratisch met de nesting van de invoer: een verzoek
+  // van 6 KB werd 17 MB op schijf, dat daarna bij elk volgend verzoek weer gelezen en herschreven wordt.
+  if (pad) schrijfAtomisch(pad, JSON.stringify(nieuw))
   else geheugenLog = nieuw
   return nieuw
 }

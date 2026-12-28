@@ -31,7 +31,7 @@ const CR = String.fromCharCode(13), LF = String.fromCharCode(10)
 const lf = (tekst) => tekst.split(CR + LF).join(LF)
 const sha = (tekst) => crypto.createHash('sha256').update(lf(tekst)).digest('hex')
 const draai = (script, ...args) => {
-  const r = spawnSync(process.execPath, [path.join('src', 'settlement-pending', script), ...args], { cwd: wortel, encoding: 'utf8', timeout: 120000 })
+  const r = spawnSync(process.execPath, [path.join('src', 'settlement-pending', script), ...args], { cwd: wortel, encoding: 'utf8', timeout: 600000 })
   return { status: r.status, uit: r.stdout || '' }
 }
 

@@ -260,5 +260,139 @@ console.log('\nERC-6492: de omhulling gaat via het deployment-pad of nergens (x4
   }
 }
 
+// WAT NIET TE LEZEN IS MAG NOOIT VALID WORDEN, en de ontvanger hoort te kloppen. Alle gevallen hieronder gaven eerder
+// VALID terwijl de tien vectoren groen bleven. De ondertekende autorisatie blijft heel: alleen de eis-kant, de context
+// of de VORM van de handtekening verandert, dus er is geen sleutel nodig.
+console.log('\nontvanger, leesbaarheid, tijdgrenzen en handtekeningvorm')
+{
+  const basis = lees('valid-baseline-001.json')
+  const ethersAanwezig = !(await beoordeelVector(basis)).ongemeten
+  const draai = async (muteer, extra = {}) => {
+    const v = JSON.parse(JSON.stringify(basis))
+    muteer(v)
+    // Een gegooide fout is een uitslag die niet mag: zij telt als rood en de rest van de gevallen draait door.
+    try { return await beoordeelAutorisatie(v.input, { ...(v.context ?? {}), doelNetwerk: v.network, ...extra }) }
+    catch (e) { return { reason_code: 'GEGOOID ' + e.constructor.name } }
+  }
+  const niets = () => {}
+  const afgekeurd = async (naam, code, muteer, extra) => {
+    const u = await draai(muteer, extra)
+    t(naam + ' geeft ' + code, u.valid === false && u.reason_code === code)
+  }
+  const nietGemeten = async (naam, muteer, extra) => {
+    const u = await draai(muteer, extra)
+    t(naam + ' is niet te beoordelen, nooit VALID', u.valid === false && u.ongemeten === true && u.reason_code === null)
+  }
+
+  if (!ethersAanwezig) console.log('  (ontvanger, bedrag en handtekeningvorm overgeslagen, geen ethers)')
+  else {
+    await afgekeurd('een eis met een andere ontvanger', 'invalid_exact_evm_payload_recipient_mismatch',
+      (v) => { v.input.accepted.payTo = '0x000000000000000000000000000000000000dEaD' })
+    t('dezelfde ontvanger in kleine letters blijft geldig',
+      (await draai((v) => { v.input.accepted.payTo = v.input.accepted.payTo.toLowerCase() })).reason_code === 'VALID')
+    await afgekeurd('een eis zonder payTo', 'invalid_payment_requirements', (v) => { delete v.input.accepted.payTo })
+    for (const beleid of ['exact', 'at-least']) {
+      for (const bedrag of [undefined, null, '', ' 10000', '-5', '0x1', '1e4', '10000.0', 'veel', -1, 0.5]) {
+        await afgekeurd('gevraagd bedrag ' + JSON.stringify(bedrag) + ' (' + beleid + ')', 'invalid_payment_requirements',
+          (v) => { v.input.accepted.amount = bedrag }, { amountPolicy: beleid })
+      }
+    }
+    await afgekeurd('een eis in v1-vorm (alleen maxAmountRequired)', 'invalid_payment_requirements',
+      (v) => { v.input.accepted.maxAmountRequired = v.input.accepted.amount; delete v.input.accepted.amount }, { amountPolicy: 'at-least' })
+    await afgekeurd('een waarde in hex onder een verder geldige handtekening', 'invalid_payload',
+      (v) => { v.input.payload.authorization.value = '0x' + BigInt(v.input.payload.authorization.value).toString(16) })
+
+    const sig = basis.input.payload.signature
+    const v27 = sig.slice(-2).toLowerCase() === '1b'
+    await afgekeurd('v als 0 of 1 in plaats van 27 of 28', 'invalid_exact_evm_payload_signature',
+      (v) => { v.input.payload.signature = sig.slice(0, -2) + (v27 ? '00' : '01') })
+    const s = BigInt('0x' + sig.slice(66, 130)) | (v27 ? 0n : 1n << 255n)
+    await afgekeurd('de compacte vorm van 64 bytes (EIP-2098)', 'invalid_exact_evm_payload_signature',
+      (v) => { v.input.payload.signature = sig.slice(0, 66) + s.toString(16).padStart(64, '0') })
+  }
+
+  const na = Number(basis.input.payload.authorization.validAfter)
+  const voor = Number(basis.input.payload.authorization.validBefore)
+  await afgekeurd('precies op validBefore', 'EXPIRED', niets, { verification_time: voor })
+  await afgekeurd('precies op validAfter', 'NOT_YET_VALID', niets, { verification_time: na })
+  if (ethersAanwezig) {
+    t('een seconde binnen beide grenzen is geldig', (await draai(niets, { verification_time: voor - 1 })).valid === true
+      && (await draai(niets, { verification_time: na + 1 })).valid === true)
+  }
+  await afgekeurd('een autorisatie zonder validBefore', 'invalid_payload', (v) => { delete v.input.payload.authorization.validBefore })
+  for (const [vorm, tijd] of [['als ISO-tekst', '2030-01-01T00:00:00Z'], ['als lege tekst', ''], ['als NaN', NaN], ['als object', {}]]) {
+    await nietGemeten('verification_time ' + vorm, niets, { verification_time: tijd })
+  }
+  await afgekeurd('een ontvanger die geen adres is, bij een betaler met code', 'invalid_payload',
+    (v) => { v.input.payload.authorization.to = 'niemand' }, { payerHasCode: true })
+
+  const nonce = basis.input.payload.authorization.nonce
+  const betaler = basis.input.payload.authorization.from
+  for (const [vorm, bron] of [['een Set', new Set([nonce])], ['een Map', new Map([[betaler, [nonce]]])],
+    ['een object met een Set', { [betaler.toLowerCase()]: new Set([nonce]) }], ['een lijst zonder 0x', [nonce.slice(2)]]]) {
+    await afgekeurd('een verbruikte nonce in ' + vorm, 'NONCE_REPLAY', niets, { seen_nonces: bron })
+  }
+  for (const [vorm, bron] of [['een tekst', nonce], ['een eigen klasse', new (class Opslag {})()], ['een lijst met een getal', [1]], ['een object met een tekst als waarde', { [betaler]: nonce }],
+    ['een object met een getal als waarde', { [betaler]: 5 }]]) {
+    await nietGemeten('seen_nonces als ' + vorm, niets, { seen_nonces: bron })
+  }
+}
+
+// De tweede ronde, na een lezer die alleen zocht naar "nog steeds VALID" of "valt om".
+console.log('\ndeze eis, onleesbare boekhouding en invoer die niet mag laten omvallen')
+{
+  const basis = lees('valid-baseline-001.json')
+  const ethersAanwezig = !(await beoordeelVector(basis)).ongemeten
+  const eis = basis.input.accepted
+  const auth = basis.input.payload.authorization
+  const draai = async (muteer, extra = {}) => {
+    const v = JSON.parse(JSON.stringify(basis))
+    muteer(v)
+    try { return await beoordeelAutorisatie(v.input, { ...(v.context ?? {}), doelNetwerk: v.network, ...extra }) }
+    catch (e) { return { reason_code: 'GEGOOID ' + e.constructor.name } }
+  }
+  const niets = () => {}
+  const afgekeurd = async (naam, code, muteer, extra) => {
+    const u = await draai(muteer, extra)
+    t(naam + ' geeft ' + code, u.valid === false && u.reason_code === code)
+  }
+
+  // De eis van de verkoper zelf, naast de kopie die de klant meestuurt.
+  const eigen = { ...eis, payTo: '0x000000000000000000000000000000000000dEaD' }
+  await afgekeurd('een eigen eis met een andere ontvanger dan de klant beweert', 'invalid_exact_evm_payload_recipient_mismatch', niets, { requirements: eigen })
+  await afgekeurd('een eigen eis die leeg terugkwam (niet gevonden)', 'invalid_payment_requirements', niets, { requirements: undefined })
+  await afgekeurd('een eigen eis op een ander netwerk dan de betaling noemt', 'NETWORK_MISMATCH', niets, { requirements: { ...eis, network: 'eip155:1' }, doelNetwerk: 'eip155:1' })
+  if (ethersAanwezig) {
+    const met = await draai(niets, { requirements: eis }), zonder = await draai(niets)
+    t('een passende eigen eis is geldig en de uitslag zegt wiens eis het was', met.reason_code === 'VALID' && met.requirementsFrom === 'caller' && zonder.requirementsFrom === 'payment')
+    t('de eigen eis wint: wat de klant als bedrag meestuurt telt niet', (await draai((v) => { v.input.accepted.amount = '1' }, { requirements: eis })).reason_code === 'VALID')
+  }
+
+  for (const [vorm, bron] of [['nonce als sleutel', { [auth.nonce]: true }], ['Map van nonce naar tijd', new Map([[auth.nonce, 1]])],
+    ['lijst van "betaler:nonce"', [auth.from + ':' + auth.nonce]], ['sleutel met netwerk ervoor', { ['eip155:84532:' + auth.from]: [auth.nonce] }]]) {
+    const u = await draai(niets, { seen_nonces: bron })
+    t('verbruikte nonces als ' + vorm + ' is niet te beoordelen, nooit VALID', u.valid === false && u.ongemeten === true)
+  }
+
+  for (const [naam, muteer, extra] of [['netwerk "base" in plaats van eip155', (v) => { v.input.accepted.network = 'base' }, { doelNetwerk: 'base' }],
+    ['geen asset', (v) => { delete v.input.accepted.asset }], ['geen extra.name', (v) => { delete v.input.accepted.extra.name }],
+    ['geen extra.version', (v) => { delete v.input.accepted.extra.version }]]) {
+    await afgekeurd('een eis met ' + naam, 'invalid_payment_requirements', muteer, extra)
+  }
+
+  await afgekeurd('een handtekening die geen hex is', 'invalid_exact_evm_payload_signature', (v) => { v.input.payload.signature = '0x' + 'zz'.repeat(65) })
+  await afgekeurd('een handtekening die een object is', 'invalid_exact_evm_payload_signature', (v) => { v.input.payload.signature = { toString: 1, valueOf: 1 } })
+  await afgekeurd('een netwerk dat een object is', 'NETWORK_MISMATCH', (v) => { v.input.accepted.network = { toString: 1, valueOf: 1 } })
+  await afgekeurd('een betaler die een object is (betaler met code)', 'invalid_payload', (v) => { v.input.payload.authorization.from = { toString: 1, valueOf: 1 } }, { payerHasCode: true })
+  await afgekeurd('een nonce die een object is (betaler met code)', 'invalid_payload', (v) => { v.input.payload.authorization.nonce = { toString: 1, valueOf: 1 } }, { payerHasCode: true })
+  await afgekeurd('een waarde groter dan een uint256', 'invalid_payload', (v) => { v.input.payload.authorization.value = (1n << 256n).toString() }, { payerHasCode: true })
+  const begin = Date.now()
+  await afgekeurd('een validBefore van tien miljoen cijfers', 'invalid_payload', (v) => { v.input.payload.authorization.validBefore = '9'.repeat(10_000_000) })
+  t('en dat kost geen tientallen seconden', Date.now() - begin < 5000)
+
+  await afgekeurd('het schema upto', 'invalid_scheme', (v) => { v.input.accepted.scheme = 'upto' }, { payerHasCode: true })
+  await afgekeurd('de methode permit2', 'invalid_payment_requirements', (v) => { v.input.accepted.extra.assetTransferMethod = 'permit2' }, { payerHasCode: true })
+}
+
 console.log('\neip3009: ' + groen + ' pass, ' + rood + ' fail')
 process.exitCode = rood === 0 ? 0 : 1

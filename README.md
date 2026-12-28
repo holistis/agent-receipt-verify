@@ -156,6 +156,15 @@ about one nonce reused across two payers. Those are the two open questions in
 [x402#2725](https://github.com/x402-foundation/x402/issues/2725), and the command
 prints exactly where the two possible answers diverge and where they do not.
 
+What `VALID` means in this verifier: the network, the signature (its shape and its signer), the validity window, the
+recipient, the amount and the nonce all passed. The recipient in the signed authorization has to equal the `payTo`
+of the requirement. A server has to pass its own requirement as `context.requirements`: without it the requirement is
+`input.accepted`, which in x402 v2 is the copy the client sent, and checking a payment against that proves nothing.
+The answer says which one was used (`requirementsFrom`). Not checked: the payer's balance, the nonce state on chain, a
+simulation of the transfer and whether enough time is left before `validBefore` to settle. An amount, a time or a list of used nonces that cannot be read is rejected or reported as
+not measured, never `VALID`. Version 0.2.26 and earlier did not compare the recipient and could answer `VALID` on
+input it could not read, so do not base a payment decision on those versions.
+
 Five commands read a vector folder (attempt-identity, kanon, beleid, link-vectors and ground --vectors) and check the folder itself first.
 Each folder has a SHA256SUMS in the sha256sum format. A folder that no longer matches its list (a vector removed, added or changed), a missing
 or unreadable list, an empty or missing folder, or a vector that cannot be run makes the run exit 1 with a PROBLEM line and a closing FAIL line,
@@ -172,7 +181,7 @@ code. USDC picks the check by the payer's code: no code, ecrecover (and a high-s
 reverts); code, ERC-1271 `isValidSignature` on the payer's contract. So a smart wallet, or an
 ordinary address with an EIP-7702 delegation, must not be rejected for the shape of its
 signature. Pass `payerHasCode: true` in the context and the verifier skips both rules, still
-applies the window, the amount and the nonce, and never answers VALID: it answers
+applies the window, the recipient, the amount and the nonce, and never answers VALID: it answers
 `ongemeten`, because the signature itself is only checked by a call to the chain. Every
 answer now carries `payerScope` (`code`, `no-code` or `unknown`; unknown behaves as no-code
 and says so). Pointed out on [x402#3925](https://github.com/x402-foundation/x402/pull/3925)
@@ -305,7 +314,9 @@ babyblueviper1 (AP2#424, 2026-12-24), who made the same point against AP2's
 mandate/receipt pair and published a worked example that keeps a claimed amount
 apart from one read straight from the chain's own Transfer logs.
 `src/x402-settlement-amount.mjs` applies that here: `leesAfrekeningBedrag` reads
-the ERC-20 `Transfer` log for the settlement `linkBonnetje` already found, and
+the ERC-20 `Transfer` log for the settlement `linkBonnetje` already found (it needs
+both the payer and `payTo`, otherwise it reports `not_measured`, and the `nonce` when one transaction carries
+several authorizations of that payer), and
 `vergelijkMetVerwacht` compares it with an amount from outside the receipt (the
 402 offer that invited the payment); neither ever guesses, so a missing or
 ambiguous log reports `not_measured`, never a silent match. It is a separate,
