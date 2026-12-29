@@ -5,3 +5,6 @@ build/
 *.mcpb
 server.publish.json
 --help-bestaat-niet
+
+# Internal notes stay local
+denkwerk/
