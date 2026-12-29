@@ -43,7 +43,7 @@ These are other people stating something about this project, not claims made her
 
 Two of these carry a caveat worth repeating. The Kanon README link is stated in the issue and is not live yet, and INAM says plainly that they have not audited this code. Both are written that way on purpose. A list of people who looked is worth more when it also says what they did not do.
 
-Confirmed from the other side, which matters more than any claim made here: the author of the x402 specification ran their own implementation, which shares no code with this one, against three live receipts and reached the same three settlements, starting from the receipt, the salt and the asset as §5.6.4 requires. Their result and ours are in [x402#3827](https://github.com/x402-foundation/x402/pull/3827#issuecomment-6230063003).
+Confirmed from the other side, which matters more than any claim made here: the author of the proposal (x402#3827) ran their own implementation, which shares no code with this one, against three live receipts and reached the same three settlements, starting from the receipt, the salt and the asset as §5.6.4 requires. Their result and ours are in [x402#3827](https://github.com/x402-foundation/x402/pull/3827#issuecomment-6230063003).
 
 ## Use it from an agent: the MCP server
 
@@ -132,7 +132,7 @@ Only the settlement link below reaches a real network, and then only a public,
 read-only RPC.
 
 Confirmed from the other side, which matters more than the table: the author of
-the x402 specification ran their own implementation, which shares no code with
+the proposal (x402#3827) ran their own implementation, which shares no code with
 this one, against all three live receipts below and reached the same three
 settlements, starting from the receipt, the salt and the asset as §5.6.4
 requires. Their result and ours are in

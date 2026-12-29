@@ -1,5 +1,6 @@
 {
   "run": [
+    "test/readme-attribution.test.mjs",
     "test/interop.mjs",
     "test/canonical.mjs",
     "test/link-onchain.mjs",
