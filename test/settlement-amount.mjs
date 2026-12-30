@@ -91,6 +91,12 @@ console.log('several authorizations of one payer in one transaction')
   toets('the authorization that paid someone else is never a match for the seller', b.status === 'not_measured', JSON.stringify(b))
   const c = await leesAfrekeningBedrag(rpc, { ...vraag, nonce: '0x' + '0c'.repeat(32) })
   toets('a nonce this transaction does not use is not_measured', c.status === 'not_measured' && /does not use that nonce/.test(c.reden), JSON.stringify(c))
+  // Same payer, same payee, same amount, twice in one transaction: only the nonce says which is which.
+  const gelijk = nepRpc({ logs: [gebruikt(NONCE_A), transferLog({ waarde: 700n, logIndex: 1 }), gebruikt(NONCE_B), transferLog({ waarde: 700n, logIndex: 3 })] })
+  const g0 = await leesAfrekeningBedrag(gelijk, vraag)
+  const gA = await leesAfrekeningBedrag(gelijk, { ...vraag, nonce: NONCE_A })
+  const gB = await leesAfrekeningBedrag(gelijk, { ...vraag, nonce: NONCE_B })
+  toets('two equal transfers: not_measured without a nonce, and each nonce names its own log index', g0.status === 'not_measured' && gA.status === 'observed' && gB.status === 'observed' && Number(gA.logIndex) === 1 && Number(gB.logIndex) === 3, JSON.stringify([g0, gA, gB]))
   const een = await leesAfrekeningBedrag(nepRpc({ logs: [gebruikt(NONCE_A), transferLog({ waarde: 100n })] }), vraag)
   toets('one authorization needs no nonce', een.status === 'observed' && een.waarde === '100', JSON.stringify(een))
 }
